@@ -26,7 +26,7 @@ jobs:
         run: |
           PKG_FILE=$(find . -maxdepth 3 -name "package.json" | head -n 1)
           if [ -z "$PKG_FILE" ]; then
-            echo "ERRO: Nenhum package.json encontrado. Suba os arquivos do projeto Web primeiro!"
+            echo "ERRO: Nenhum package.json encontrado!"
             exit 1
           fi
           APP_DIR=$(dirname "$PKG_FILE")
@@ -44,7 +44,7 @@ jobs:
               f.write(f"VITE_SUPABASE_URL={url}\nVITE_SUPABASE_ANON_KEY={key}\n")
           print("Configurado:", url)
           '
-          npm install
+          npm install --legacy-peer-deps
           npx vite build --base=./
           mkdir -p "$GITHUB_WORKSPACE/site_dist"
           cp -r dist/* "$GITHUB_WORKSPACE/site_dist/"
