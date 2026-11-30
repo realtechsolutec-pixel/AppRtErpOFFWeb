@@ -1,0 +1,55 @@
+name: Publicar Web PWA no GitHub Pages
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Gerar .env e compilar Web PWA
+        run: |
+          python3 -c '
+          url = "https://" + "bysclzrbwjpiwncsriou" + ".supabase.co"
+          key = (
+              "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+              "eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJ5c2NsenJid2pwaXduY3NyaW91Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU0Nzk4MjgsImV4cCI6MjExMTA1NTgyOH0."
+              "Z35RdCsDc38G-MxX5Ic9PdkVPphmhr32SL8ORoEJSNU"
+          )
+          with open(".env", "w") as f:
+              f.write(f"VITE_SUPABASE_URL={url}\nVITE_SUPABASE_ANON_KEY={key}\n")
+          print("Configurado:", url)
+          '
+          npm install
+          npx vite build --base=./
+
+      - name: Preparar pacote GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar no GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
