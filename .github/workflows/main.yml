@@ -24,6 +24,15 @@ jobs:
 
       - name: Gerar .env e compilar Web PWA
         run: |
+          PKG_FILE=$(find . -maxdepth 3 -name "package.json" | head -n 1)
+          if [ -z "$PKG_FILE" ]; then
+            echo "ERRO: Nenhum package.json encontrado. Suba os arquivos do projeto Web primeiro!"
+            exit 1
+          fi
+          APP_DIR=$(dirname "$PKG_FILE")
+          echo "Compilando projeto encontrado em: $APP_DIR"
+          cd "$APP_DIR"
+
           python3 -c '
           url = "https://" + "bysclzrbwjpiwncsriou" + ".supabase.co"
           key = (
@@ -37,11 +46,13 @@ jobs:
           '
           npm install
           npx vite build --base=./
+          mkdir -p "$GITHUB_WORKSPACE/site_dist"
+          cp -r dist/* "$GITHUB_WORKSPACE/site_dist/"
 
       - name: Preparar pacote GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
+          path: ./site_dist
 
   deploy:
     needs: build
