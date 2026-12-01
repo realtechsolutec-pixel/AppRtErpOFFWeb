@@ -152,15 +152,15 @@ export const ConfiguracoesView: React.FC<Props> = ({
     <div className="space-y-6 max-w-4xl">
       {/* Assinatura SaaS & PWA */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-2 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
             <span>Assinatura SaaS RTerp</span>
           </div>
           {assinatura ? (
-            <div className="text-xs space-y-1 text-slate-600 dark:text-slate-300">
+            <div className="text-xs space-y-1 text-zinc-600 dark:text-zinc-300">
               <p>
-                Plano: <strong>{assinatura.plano}</strong> · Status: <strong>{assinatura.status}</strong>
+                Plano: <strong className="text-blue-700 dark:text-blue-400">{assinatura.plano}</strong> · Status: <strong>{assinatura.status}</strong>
               </p>
               <p className="font-mono tabular-nums">
                 Vencimento: {formatDate(assinatura.data_vencimento)} ·{' '}
@@ -179,16 +179,16 @@ export const ConfiguracoesView: React.FC<Props> = ({
               )}
             </div>
           ) : (
-            <p className="text-xs text-slate-500">Licença ativa sem restrições cadastradas.</p>
+            <p className="text-xs text-zinc-500">Licença ativa sem restrições cadastradas.</p>
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col justify-between gap-3">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 flex flex-col justify-between gap-3 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
               Aplicativo Instalável (PWA)
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
               Instale o RTerp no Windows (Chrome/Edge) ou na Tela de Início do iPhone (Safari).
             </p>
           </div>
@@ -213,11 +213,11 @@ export const ConfiguracoesView: React.FC<Props> = ({
       {/* Main Settings Form */}
       <form
         onSubmit={handleSave}
-        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6"
+        className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-6 shadow-[0_1px_2px_rgba(37,99,235,0.05)]"
       >
-        <div className="flex items-center gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center gap-2 pb-3 border-b border-blue-100 dark:border-zinc-800">
           <Store className="w-5 h-5 text-blue-600" />
-          <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+          <h2 className="text-base font-semibold text-zinc-900 dark:text-white">
             Dados da Oficina e Logotipo (Cabeçalho OS / Cupom)
           </h2>
         </div>
@@ -229,16 +229,16 @@ export const ConfiguracoesView: React.FC<Props> = ({
               src={logoUrl}
               alt="Logo da oficina"
               referrerPolicy="no-referrer"
-              className="w-20 h-20 rounded-xl object-contain border border-slate-200 dark:border-slate-700 bg-white p-1.5"
+              className="w-24 h-24 rounded-xl object-contain border border-blue-200 dark:border-zinc-700 bg-white p-1.5"
             />
           ) : (
-            <div className="w-20 h-20 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center text-xs text-slate-400">
+            <div className="w-24 h-24 rounded-xl border border-dashed border-blue-300 dark:border-zinc-700 bg-blue-50/40 flex items-center justify-center text-xs text-blue-600">
               Sem Logo
             </div>
           )}
           <div className="space-y-1.5">
             <label
-              className={`inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 ${
+              className={`inline-flex items-center gap-2 rounded-lg border border-blue-200 dark:border-zinc-700 bg-blue-50/60 dark:bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-zinc-800 ${
                 isAdmin ? 'cursor-pointer' : 'opacity-50 pointer-events-none'
               }`}
             >
@@ -252,7 +252,7 @@ export const ConfiguracoesView: React.FC<Props> = ({
                 className="hidden"
               />
             </label>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
               Convertida automaticamente para WebP e exibida nos recibos A4 e cupom térmico 80mm.
             </p>
           </div>
@@ -261,7 +261,7 @@ export const ConfiguracoesView: React.FC<Props> = ({
         <fieldset disabled={!isAdmin} className="space-y-4 disabled:opacity-75">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 Nome da Oficina / Loja *
               </label>
               <input
@@ -269,58 +269,58 @@ export const ConfiguracoesView: React.FC<Props> = ({
                 required
                 value={nomeLoja}
                 onChange={(e) => setNomeLoja(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 CNPJ / CPF
               </label>
               <input
                 type="text"
                 value={cnpj}
                 onChange={(e) => setCnpj(e.target.value)}
-                className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 Telefone / WhatsApp
               </label>
               <input
                 type="text"
                 value={telefone}
                 onChange={(e) => setTelefone(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 E-mail Comercial
               </label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 Endereço Completo
               </label>
               <input
                 type="text"
                 value={endereco}
                 onChange={(e) => setEndereco(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 Garantia Padrão (dias)
               </label>
               <input
@@ -328,28 +328,28 @@ export const ConfiguracoesView: React.FC<Props> = ({
                 min="0"
                 value={garantiaDias}
                 onChange={(e) => setGarantiaDias(e.target.value)}
-                className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
               Termo / Rodapé da Ordem de Serviço
             </label>
             <textarea
               rows={2}
               value={rodapeOs}
               onChange={(e) => setRodapeOs(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
             />
           </div>
 
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-4">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
+            <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
               Catálogo Online & Pagamentos PIX / Cartão
             </h3>
-            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={catalogoAtivo}
@@ -360,42 +360,42 @@ export const ConfiguracoesView: React.FC<Props> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Chave PIX
                 </label>
                 <input
                   type="text"
                   value={chavePix}
                   onChange={(e) => setChavePix(e.target.value)}
-                  className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Nome Recebedor PIX
                 </label>
                 <input
                   type="text"
                   value={nomeRecebedorPix}
                   onChange={(e) => setNomeRecebedorPix(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Cidade PIX
                 </label>
                 <input
                   type="text"
                   value={cidadePix}
                   onChange={(e) => setCidadePix(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={aceitaCartaoOnline}
@@ -408,44 +408,44 @@ export const ConfiguracoesView: React.FC<Props> = ({
                 placeholder="https://link-checkout-cartao..."
                 value={linkCheckoutCartao}
                 onChange={(e) => setLinkCheckoutCartao(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 Observação no Topo do Catálogo
               </label>
               <input
                 type="text"
                 value={obsCatalogo}
                 onChange={(e) => setObsCatalogo(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
               />
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-200 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 Marcas Autorizadas (separadas por vírgula)
               </label>
               <input
                 type="text"
                 value={marcasStr}
                 onChange={(e) => setMarcasStr(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                 Categorias de Equipamento (separadas por vírgula)
               </label>
               <input
                 type="text"
                 value={categoriasStr}
                 onChange={(e) => setCategoriasStr(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
               />
             </div>
           </div>

@@ -10,6 +10,7 @@ export type OsStatus =
   | 'APROVADA'
   | 'PRONTA'
   | 'ENTREGUE'
+  | 'FINALIZADO'
   | 'ABANDONADO';
 
 export type OsPrioridade = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
@@ -272,6 +273,7 @@ export interface CatalogoPublicoResponse {
   oficina: {
     user_id?: string;
     nome_loja: string;
+    logo_url?: string;
     telefone: string;
     endereco?: string;
     catalogo_ativo: boolean;

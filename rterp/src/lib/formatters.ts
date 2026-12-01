@@ -58,13 +58,13 @@ export const OS_STATUS_META: Record<
   ABERTA: {
     label: 'Aberta',
     shortLabel: 'Aberta',
-    colorClass: 'bg-slate-100 text-slate-800 border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700',
+    colorClass: 'bg-zinc-100 text-zinc-950 border-zinc-300 dark:bg-zinc-900 dark:text-white dark:border-zinc-700',
     kanbanVisible: true,
   },
   EM_ANALISE: {
     label: 'Em Análise',
     shortLabel: 'Em Análise',
-    colorClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
+    colorClass: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/70 dark:text-blue-300 dark:border-blue-800',
     kanbanVisible: true,
   },
   AGUARDANDO_PECA: {
@@ -82,31 +82,37 @@ export const OS_STATUS_META: Record<
   AGUARDANDO_VALIDACAO_FABRICANTE: {
     label: 'Valid. Fabricante',
     shortLabel: 'Valid. Fabr.',
-    colorClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+    colorClass: 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
     kanbanVisible: false,
   },
   AUDITORIA_FABRICA: {
     label: 'Auditoria Fábrica',
     shortLabel: 'Auditoria',
-    colorClass: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-300 dark:border-indigo-800',
+    colorClass: 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/60 dark:text-blue-300 dark:border-blue-800',
     kanbanVisible: false,
   },
   APROVADA: {
     label: 'Aprovada',
     shortLabel: 'Aprovada',
-    colorClass: 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
+    colorClass: 'bg-blue-600 text-white border-blue-600 dark:bg-blue-600 dark:text-white dark:border-blue-500',
     kanbanVisible: true,
   },
   PRONTA: {
     label: 'Pronta p/ Retirada',
     shortLabel: 'Pronta',
-    colorClass: 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800',
+    colorClass: 'bg-zinc-950 text-white border-zinc-950 dark:bg-white dark:text-zinc-950 dark:border-white',
     kanbanVisible: true,
   },
   ENTREGUE: {
     label: 'Entregue',
     shortLabel: 'Entregue',
-    colorClass: 'bg-emerald-100 text-emerald-900 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-200 dark:border-emerald-700',
+    colorClass: 'bg-blue-50 text-blue-800 border-blue-200 dark:bg-blue-950/70 dark:text-blue-300 dark:border-blue-800',
+    kanbanVisible: true,
+  },
+  FINALIZADO: {
+    label: 'Finalizado (Retirado e Pago)',
+    shortLabel: 'Finalizado',
+    colorClass: 'bg-emerald-600 text-white border-emerald-600 dark:bg-emerald-600 dark:text-white dark:border-emerald-500',
     kanbanVisible: true,
   },
   ABANDONADO: {
@@ -118,7 +124,7 @@ export const OS_STATUS_META: Record<
 };
 
 export const OS_PRIORIDADE_META: Record<OsPrioridade, {label: string; className: string}> = {
-  BAIXA: {label: 'Baixa', className: 'text-slate-600 dark:text-slate-400'},
+  BAIXA: {label: 'Baixa', className: 'text-zinc-600 dark:text-zinc-400'},
   NORMAL: {label: 'Normal', className: 'text-blue-700 dark:text-blue-400'},
   ALTA: {label: 'Alta', className: 'text-amber-700 dark:text-amber-400'},
   URGENTE: {label: 'Urgente', className: 'text-red-600 dark:text-red-400 font-semibold'},

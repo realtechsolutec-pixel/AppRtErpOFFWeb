@@ -291,14 +291,14 @@ export const PecasEstoqueView: React.FC<Props> = ({
     <div className="space-y-5">
       {/* Sub-navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-800 border border-blue-100 dark:border-zinc-700">
           <button
             type="button"
             onClick={() => setActiveTab('estoque')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
               activeTab === 'estoque'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
             }`}
           >
             <Package className="w-3.5 h-3.5" />
@@ -309,8 +309,8 @@ export const PecasEstoqueView: React.FC<Props> = ({
             onClick={() => setActiveTab('pedidos')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
               activeTab === 'pedidos'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
             }`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
@@ -321,8 +321,8 @@ export const PecasEstoqueView: React.FC<Props> = ({
             onClick={() => setActiveTab('cotacoes')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
               activeTab === 'cotacoes'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
             }`}
           >
             <Tag className="w-3.5 h-3.5" />
@@ -376,13 +376,13 @@ export const PecasEstoqueView: React.FC<Props> = ({
         <>
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative flex-1 min-w-[220px] max-w-md">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar peça, SKU, categoria ou fornecedor..."
-                className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
+                className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
 
@@ -391,8 +391,8 @@ export const PecasEstoqueView: React.FC<Props> = ({
               onClick={() => setOnlyLow((prev) => !prev)}
               className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
                 onlyLow
-                  ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300'
+                  ? 'border-blue-600 bg-blue-600 text-white'
+                  : 'border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
               }`}
             >
               <AlertTriangle className="w-3.5 h-3.5" />
@@ -400,16 +400,16 @@ export const PecasEstoqueView: React.FC<Props> = ({
             </button>
           </div>
 
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+          <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
             {filteredPecas.length === 0 ? (
-              <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
                 Nenhuma peça cadastrada para os filtros atuais.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                    <tr className="border-b border-blue-100 dark:border-zinc-800 bg-blue-50/80 dark:bg-blue-950/30 text-xs font-semibold text-blue-950 dark:text-blue-100">
                       <th className="py-3 px-4">Item / SKU</th>
                       <th className="py-3 px-4 hidden md:table-cell">Local / Fornecedor</th>
                       <th className="py-3 px-4 text-center">Saldo</th>
@@ -418,11 +418,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                       <th className="py-3 px-4 text-right">Ações</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                  <tbody className="divide-y divide-blue-50 dark:divide-zinc-800 text-sm">
                     {filteredPecas.map((p) => {
                       const isLow = p.quantidade <= p.estoque_minimo;
                       return (
-                        <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                        <tr key={p.id} className="hover:bg-blue-50/40 dark:hover:bg-zinc-800/40">
                           <td className="py-3 px-4">
                             <div className="flex items-center gap-3">
                               {p.foto_url ? (
@@ -430,23 +430,23 @@ export const PecasEstoqueView: React.FC<Props> = ({
                                   src={p.foto_url}
                                   alt={p.nome}
                                   referrerPolicy="no-referrer"
-                                  className="w-10 h-10 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                                  className="w-10 h-10 rounded-lg object-cover border border-zinc-200 dark:border-zinc-700 shrink-0"
                                 />
                               ) : (
-                                <div className="w-10 h-10 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
+                                <div className="w-10 h-10 rounded-lg bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 shrink-0">
                                   <Package className="w-4 h-4" />
                                 </div>
                               )}
                               <div className="min-w-0">
-                                <p className="font-medium text-slate-900 dark:text-white truncate">{p.nome}</p>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                                <p className="font-medium text-zinc-900 dark:text-white truncate">{p.nome}</p>
+                                <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                                   {p.codigo_sku ? `SKU ${p.codigo_sku} · ` : ''}
                                   {p.categoria}
                                 </p>
                               </div>
                             </div>
                           </td>
-                          <td className="py-3 px-4 hidden md:table-cell text-xs text-slate-600 dark:text-slate-400">
+                          <td className="py-3 px-4 hidden md:table-cell text-xs text-zinc-600 dark:text-zinc-400">
                             <p>{p.localizacao || 'Sem prateleira'}</p>
                             <p className="truncate">{p.fornecedor || '—'}</p>
                           </td>
@@ -456,13 +456,13 @@ export const PecasEstoqueView: React.FC<Props> = ({
                                 type="button"
                                 disabled={isBlocked || p.quantidade <= 0}
                                 onClick={() => handleAdjustStock(p, -1)}
-                                className="p-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                                className="p-1 rounded border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
                               >
                                 <Minus className="w-3 h-3" />
                               </button>
                               <span
                                 className={`min-w-[2.5rem] text-center font-bold ${
-                                  isLow ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white'
+                                  isLow ? 'text-red-600 dark:text-red-400' : 'text-zinc-900 dark:text-white'
                                 }`}
                               >
                                 {p.quantidade}
@@ -471,16 +471,16 @@ export const PecasEstoqueView: React.FC<Props> = ({
                                 type="button"
                                 disabled={isBlocked}
                                 onClick={() => handleAdjustStock(p, 1)}
-                                className="p-1 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                                className="p-1 rounded border border-zinc-200 dark:border-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
                               >
                                 <Plus className="w-3 h-3" />
                               </button>
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-slate-500 dark:text-slate-400 hidden sm:table-cell">
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-zinc-500 dark:text-zinc-400 hidden sm:table-cell">
                             {formatCurrency(p.preco_custo)}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-zinc-900 dark:text-white">
                             {formatCurrency(p.preco_venda)}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -488,7 +488,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                               type="button"
                               onClick={() => openEditPeca(p)}
                               disabled={isBlocked}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+                              className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
                             >
                               <Pencil className="w-4 h-4" />
                             </button>
@@ -496,7 +496,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                               type="button"
                               onClick={() => handleDeletePeca(p.id)}
                               disabled={isBlocked}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer ml-1"
+                              className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer ml-1"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -514,28 +514,28 @@ export const PecasEstoqueView: React.FC<Props> = ({
 
       {/* TAB 2: PEDIDOS DE PEÇAS */}
       {activeTab === 'pedidos' && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden">
           {pedidosPecas.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
               Nenhuma solicitação de peça registrada.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-blue-50 dark:divide-zinc-800">
               {pedidosPecas.map((ped) => (
                 <div key={ped.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="font-semibold text-slate-900 dark:text-white">{ped.nome_peca}</span>
+                    <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                      <span className="font-semibold text-zinc-900 dark:text-white">{ped.nome_peca}</span>
                       <span>·</span>
                       <span className="font-mono tabular-nums">Qtd: {ped.quantidade}</span>
                       {ped.numero_os && (
                         <>
                           <span>·</span>
-                          <span className="font-mono">OS #{ped.numero_os}</span>
+                          <span className="font-mono font-semibold text-blue-600 dark:text-blue-400">OS #{ped.numero_os}</span>
                         </>
                       )}
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                       Motivo: {ped.motivo === 'PARA_OS' ? 'Para concluir OS' : 'Reposição / Faltante'} · Solicitado por:{' '}
                       {ped.solicitado_por || 'Equipe'}
                       {ped.fornecedor_sugerido ? ` · Forn: ${ped.fornecedor_sugerido}` : ''}
@@ -547,7 +547,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                       value={ped.status}
                       disabled={isBlocked}
                       onChange={(e) => handleUpdatePedidoStatus(ped.id, e.target.value as PedidoPeca['status'])}
-                      className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200"
+                      className="rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200"
                     >
                       <option value="PENDENTE">Pendente</option>
                       <option value="PEDIDO_FEITO">Pedido Feito</option>
@@ -563,16 +563,16 @@ export const PecasEstoqueView: React.FC<Props> = ({
 
       {/* TAB 3: COTAÇÕES DE FORNECEDORES */}
       {activeTab === 'cotacoes' && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden">
           {cotacoes.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
               Nenhuma cotação de fornecedor cadastrada.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <tr className="border-b border-blue-100 dark:border-zinc-800 bg-blue-50/80 dark:bg-blue-950/30 text-xs font-semibold text-blue-950 dark:text-blue-100">
                     <th className="py-3 px-4">Produto</th>
                     <th className="py-3 px-4">Fornecedor</th>
                     <th className="py-3 px-4 text-right">Unitário</th>
@@ -582,23 +582,23 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     <th className="py-3 px-4 text-right">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                <tbody className="divide-y divide-blue-50 dark:divide-zinc-800 text-sm">
                   {cotacoes.map((c) => (
                     <tr key={c.id}>
                       <td className="py-3 px-4">
-                        <p className="font-medium text-slate-900 dark:text-white">{c.produto_nome}</p>
+                        <p className="font-medium text-zinc-900 dark:text-white">{c.produto_nome}</p>
                         {c.codigo_sku && (
-                          <p className="text-xs font-mono text-slate-500 dark:text-slate-400">{c.codigo_sku}</p>
+                          <p className="text-xs font-mono text-zinc-500 dark:text-zinc-400">{c.codigo_sku}</p>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-slate-700 dark:text-slate-300">{c.fornecedor}</td>
+                      <td className="py-3 px-4 text-zinc-700 dark:text-zinc-300">{c.fornecedor}</td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">
                         {formatCurrency(c.preco_unitario)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-zinc-500">
                         {formatCurrency(c.frete)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-zinc-900 dark:text-white">
                         {formatCurrency(Number(c.preco_unitario) + Number(c.frete))}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-xs">
@@ -609,7 +609,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                           type="button"
                           onClick={() => handleDeleteCotacao(c.id)}
                           disabled={isBlocked}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 cursor-pointer"
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -625,16 +625,16 @@ export const PecasEstoqueView: React.FC<Props> = ({
 
       {/* Modal Peça */}
       {pecaModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
                 {editingPeca ? 'Editar Peça / Produto' : 'Cadastrar Peça / Produto'}
               </h3>
               <button
                 type="button"
                 onClick={() => setPecaModal(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="p-1.5 rounded-lg text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -649,7 +649,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
             <form onSubmit={handleSavePeca} className="mt-4 space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Nome da Peça / Produto *
                   </label>
                   <input
@@ -657,61 +657,61 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     required
                     value={nome}
                     onChange={(e) => setNome(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Código SKU
                   </label>
                   <input
                     type="text"
                     value={sku}
                     onChange={(e) => setSku(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Categoria
                   </label>
                   <input
                     type="text"
                     value={categoria}
                     onChange={(e) => setCategoria(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Fornecedor
                   </label>
                   <input
                     type="text"
                     value={fornecedor}
                     onChange={(e) => setFornecedor(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Localização / Gaveta
                   </label>
                   <input
                     type="text"
                     value={localizacao}
                     onChange={(e) => setLocalizacao(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Quantidade
                   </label>
                   <input
@@ -720,11 +720,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     required
                     value={quantidade}
                     onChange={(e) => setQuantidade(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Estoque Mínimo
                   </label>
                   <input
@@ -733,11 +733,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     required
                     value={estoqueMinimo}
                     onChange={(e) => setEstoqueMinimo(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Preço Custo (R$)
                   </label>
                   <input
@@ -747,11 +747,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     required
                     value={precoCusto}
                     onChange={(e) => setPrecoCusto(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Preço Venda (R$)
                   </label>
                   <input
@@ -761,7 +761,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     required
                     value={precoVenda}
                     onChange={(e) => setPrecoVenda(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -772,10 +772,10 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     src={fotoUrl}
                     alt="Prévia da peça"
                     referrerPolicy="no-referrer"
-                    className="w-14 h-14 rounded-lg object-cover border border-slate-200 dark:border-slate-700"
+                    className="w-14 h-14 rounded-lg object-cover border border-zinc-200 dark:border-zinc-700"
                   />
                 )}
-                <label className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
+                <label className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer">
                   <ImagePlus className="w-4 h-4 text-blue-600" />
                   <span>{uploadingFoto ? 'Enviando WebP...' : 'Enviar Foto para Catálogo/Estoque'}</span>
                   <input
@@ -789,14 +789,14 @@ export const PecasEstoqueView: React.FC<Props> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Descrição Detalhada (Exibida no Catálogo Online)
                 </label>
                 <textarea
                   rows={2}
                   value={descricaoDet}
                   onChange={(e) => setDescricaoDet(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                 />
               </div>
 
@@ -804,7 +804,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setPecaModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -823,21 +823,21 @@ export const PecasEstoqueView: React.FC<Props> = ({
 
       {/* Modal Pedido Peça */}
       {pedidoModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">Solicitar Peça</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">Solicitar Peça</h3>
               <button
                 type="button"
                 onClick={() => setPedidoModal(false)}
-                className="p-1.5 rounded-lg text-slate-500 cursor-pointer"
+                className="p-1.5 rounded-lg text-zinc-500 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSavePedido} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Nome da Peça *
                 </label>
                 <input
@@ -845,12 +845,12 @@ export const PecasEstoqueView: React.FC<Props> = ({
                   required
                   value={pedNomePeca}
                   onChange={(e) => setPedNomePeca(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Quantidade
                   </label>
                   <input
@@ -859,17 +859,17 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     required
                     value={pedQtd}
                     onChange={(e) => setPedQtd(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Motivo
                   </label>
                   <select
                     value={pedMotivo}
                     onChange={(e) => setPedMotivo(e.target.value as 'FALTANTE' | 'PARA_OS')}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   >
                     <option value="PARA_OS">Para OS</option>
                     <option value="FALTANTE">Faltante no Estoque</option>
@@ -878,13 +878,13 @@ export const PecasEstoqueView: React.FC<Props> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Vincular OS (Opcional)
                   </label>
                   <select
                     value={pedOsId}
                     onChange={(e) => setPedOsId(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   >
                     <option value="">Sem OS</option>
                     {ordens.map((o) => (
@@ -895,13 +895,13 @@ export const PecasEstoqueView: React.FC<Props> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Prioridade
                   </label>
                   <select
                     value={pedPrioridade}
                     onChange={(e) => setPedPrioridade(e.target.value as OsPrioridade)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   >
                     <option value="BAIXA">Baixa</option>
                     <option value="NORMAL">Normal</option>
@@ -911,21 +911,21 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Fornecedor Sugerido
                 </label>
                 <input
                   type="text"
                   value={pedFornecedor}
                   onChange={(e) => setPedFornecedor(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                 />
               </div>
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setPedidoModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -944,21 +944,21 @@ export const PecasEstoqueView: React.FC<Props> = ({
 
       {/* Modal Cotação */}
       {cotModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">Nova Cotação</h3>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">Nova Cotação</h3>
               <button
                 type="button"
                 onClick={() => setCotModal(false)}
-                className="p-1.5 rounded-lg text-slate-500 cursor-pointer"
+                className="p-1.5 rounded-lg text-zinc-500 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSaveCotacao} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Produto / Peça *
                 </label>
                 <input
@@ -966,12 +966,12 @@ export const PecasEstoqueView: React.FC<Props> = ({
                   required
                   value={cotProduto}
                   onChange={(e) => setCotProduto(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Fornecedor *
                   </label>
                   <input
@@ -979,24 +979,24 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     required
                     value={cotFornecedor}
                     onChange={(e) => setCotFornecedor(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     SKU
                   </label>
                   <input
                     type="text"
                     value={cotSku}
                     onChange={(e) => setCotSku(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Preço Unit. (R$)
                   </label>
                   <input
@@ -1006,11 +1006,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     required
                     value={cotPreco}
                     onChange={(e) => setCotPreco(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Frete (R$)
                   </label>
                   <input
@@ -1019,11 +1019,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     min="0"
                     value={cotFrete}
                     onChange={(e) => setCotFrete(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Prazo (dias)
                   </label>
                   <input
@@ -1031,7 +1031,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                     min="0"
                     value={cotPrazo}
                     onChange={(e) => setCotPrazo(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -1039,7 +1039,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setCotModal(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>

@@ -203,14 +203,14 @@ export const PdvVendasView: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-800 border border-blue-100 dark:border-zinc-700">
           <button
             type="button"
             onClick={() => setTab('pdv')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
               tab === 'pdv'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
             }`}
           >
             <ShoppingCart className="w-3.5 h-3.5" />
@@ -221,8 +221,8 @@ export const PdvVendasView: React.FC<Props> = ({
             onClick={() => setTab('historico')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
               tab === 'historico'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
             }`}
           >
             <History className="w-3.5 h-3.5" />
@@ -248,18 +248,18 @@ export const PdvVendasView: React.FC<Props> = ({
           {/* Products Grid */}
           <div className="lg:col-span-7 space-y-4">
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Buscar produto ou peça por nome ou código SKU..."
-                className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white"
+                className="w-full pl-9 pr-3.5 py-2.5 rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
 
             {availableProducts.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+              <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
                 Nenhum item disponível no estoque.
               </div>
             ) : (
@@ -272,7 +272,7 @@ export const PdvVendasView: React.FC<Props> = ({
                       type="button"
                       disabled={outOfStock || isBlocked}
                       onClick={() => addToCart(p)}
-                      className="text-left rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 hover:border-blue-500 disabled:opacity-50 transition-colors cursor-pointer flex items-center justify-between gap-3"
+                      className="text-left rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 hover:border-blue-600 hover:bg-blue-50/30 disabled:opacity-50 transition-colors cursor-pointer flex items-center justify-between gap-3"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {p.foto_url ? (
@@ -280,16 +280,16 @@ export const PdvVendasView: React.FC<Props> = ({
                             src={p.foto_url}
                             alt={p.nome}
                             referrerPolicy="no-referrer"
-                            className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                            className="w-11 h-11 rounded-lg object-cover border border-blue-200 dark:border-zinc-700 shrink-0"
                           />
                         ) : (
-                          <div className="w-11 h-11 rounded-lg bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400 shrink-0">
+                          <div className="w-11 h-11 rounded-lg bg-blue-50 dark:bg-zinc-800 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
                             <Package className="w-4 h-4" />
                           </div>
                         )}
                         <div className="min-w-0">
-                          <p className="text-sm font-medium text-slate-900 dark:text-white truncate">{p.nome}</p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                          <p className="text-sm font-medium text-zinc-900 dark:text-white truncate">{p.nome}</p>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
                             {outOfStock ? 'Sem estoque' : `Disp: ${p.quantidade} un.`}
                           </p>
                         </div>
@@ -307,22 +307,22 @@ export const PdvVendasView: React.FC<Props> = ({
           </div>
 
           {/* Checkout Cart */}
-          <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-            <h3 className="text-base font-semibold text-slate-900 dark:text-white pb-3 border-b border-slate-200 dark:border-slate-800">
+          <div className="lg:col-span-5 rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-4 shadow-[0_1px_2px_rgba(37,99,235,0.06)]">
+            <h3 className="text-base font-semibold text-zinc-900 dark:text-white pb-3 border-b border-blue-100 dark:border-zinc-800">
               Carrinho da Venda
             </h3>
 
             {cart.length === 0 ? (
-              <p className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              <p className="py-8 text-center text-xs text-zinc-500 dark:text-zinc-400">
                 Clique nos produtos ao lado para adicionar ao caixa.
               </p>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-60 overflow-y-auto">
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-60 overflow-y-auto">
                 {cart.map((item, idx) => (
                   <div key={item.peca_id || idx} className="py-2.5 flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{item.nome}</p>
-                      <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                      <p className="text-xs font-medium text-zinc-900 dark:text-white truncate">{item.nome}</p>
+                      <p className="text-[11px] font-mono tabular-nums text-zinc-500">
                         {formatCurrency(item.preco_unitario)} un.
                       </p>
                     </div>
@@ -330,7 +330,7 @@ export const PdvVendasView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => updateCartQty(idx, -1)}
-                        className="p-1 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        className="p-1 rounded border border-zinc-200 dark:border-zinc-700 cursor-pointer"
                       >
                         <Minus className="w-3 h-3" />
                       </button>
@@ -338,14 +338,14 @@ export const PdvVendasView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => updateCartQty(idx, 1)}
-                        className="p-1 rounded border border-slate-200 dark:border-slate-700 cursor-pointer"
+                        className="p-1 rounded border border-zinc-200 dark:border-zinc-700 cursor-pointer"
                       >
                         <Plus className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
                         onClick={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
-                        className="p-1 text-slate-400 hover:text-red-600 cursor-pointer ml-1"
+                        className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer ml-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -355,16 +355,16 @@ export const PdvVendasView: React.FC<Props> = ({
               </div>
             )}
 
-            <div className="space-y-3 pt-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="space-y-3 pt-3 border-t border-zinc-200 dark:border-zinc-800">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
                     Cliente
                   </label>
                   <select
                     value={clienteId}
                     onChange={(e) => handleClienteChange(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-2 text-xs text-zinc-900 dark:text-white"
                   >
                     <option value="">Consumidor Final</option>
                     {clientes.map((c) => (
@@ -375,13 +375,13 @@ export const PdvVendasView: React.FC<Props> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
                     Vendedor
                   </label>
                   <select
                     value={vendedorId}
                     onChange={(e) => handleVendedorChange(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-2 text-xs text-zinc-900 dark:text-white"
                   >
                     <option value="">{currentUserName}</option>
                     {funcionarios.map((f) => (
@@ -395,13 +395,13 @@ export const PdvVendasView: React.FC<Props> = ({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
                     Forma de Pagamento
                   </label>
                   <select
                     value={formaPagamento}
                     onChange={(e) => setFormaPagamento(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-2 text-xs text-zinc-900 dark:text-white"
                   >
                     <option value="PIX">PIX</option>
                     <option value="DINHEIRO">Dinheiro</option>
@@ -411,7 +411,7 @@ export const PdvVendasView: React.FC<Props> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                  <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
                     Desconto (R$)
                   </label>
                   <input
@@ -420,12 +420,12 @@ export const PdvVendasView: React.FC<Props> = ({
                     step="0.01"
                     value={desconto}
                     onChange={(e) => setDesconto(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2.5 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-2 text-xs text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={pagamentoPendente}
@@ -434,12 +434,12 @@ export const PdvVendasView: React.FC<Props> = ({
                 <span>Registrar como pagamento pendente (fiado / a prazo)</span>
               </label>
 
-              <div className="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-1 font-mono tabular-nums text-xs">
-                <div className="flex justify-between text-slate-500">
+              <div className="pt-2 border-t border-zinc-200 dark:border-zinc-800 space-y-1 font-mono tabular-nums text-xs">
+                <div className="flex justify-between text-zinc-500">
                   <span>Subtotal</span>
                   <span>{formatCurrency(subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-base font-bold text-slate-900 dark:text-white">
+                <div className="flex justify-between text-base font-bold text-zinc-900 dark:text-white">
                   <span className="font-sans">Total a Pagar</span>
                   <span>{formatCurrency(total)}</span>
                 </div>
@@ -458,16 +458,16 @@ export const PdvVendasView: React.FC<Props> = ({
         </div>
       ) : (
         /* Histórico de Vendas */
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
           {vendas.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
               Nenhuma venda realizada até o momento.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                  <tr className="border-b border-blue-100 dark:border-zinc-800 bg-blue-50/80 dark:bg-blue-950/30 text-xs font-semibold text-blue-950 dark:text-blue-100">
                     <th className="py-3 px-4">Venda</th>
                     <th className="py-3 px-4">Cliente & Pagamento</th>
                     <th className="py-3 px-4">Status</th>
@@ -475,20 +475,20 @@ export const PdvVendasView: React.FC<Props> = ({
                     <th className="py-3 px-4 text-right">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                <tbody className="divide-y divide-blue-50 dark:divide-zinc-800 text-sm">
                   {vendas.map((v) => (
-                    <tr key={v.id}>
+                    <tr key={v.id} className="hover:bg-blue-50/40 dark:hover:bg-zinc-800/40">
                       <td className="py-3 px-4 whitespace-nowrap">
-                        <p className="font-mono font-semibold text-slate-900 dark:text-white">
+                        <p className="font-mono font-bold text-blue-700 dark:text-blue-400">
                           #{v.numero_venda}
                         </p>
-                        <p className="text-[11px] font-mono tabular-nums text-slate-500">
+                        <p className="text-[11px] font-mono tabular-nums text-zinc-500">
                           {formatDateTime(v.data_venda)}
                         </p>
                       </td>
                       <td className="py-3 px-4">
-                        <p className="font-medium text-slate-900 dark:text-white">{v.cliente_nome}</p>
-                        <p className="text-xs text-slate-500">
+                        <p className="font-medium text-zinc-900 dark:text-white">{v.cliente_nome}</p>
+                        <p className="text-xs text-zinc-500">
                           {v.forma_pagamento} · {(v.itens || []).length} item(ns)
                         </p>
                       </td>
@@ -512,7 +512,7 @@ export const PdvVendasView: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => onPrintVenda(v)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 cursor-pointer"
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer"
                           title="Imprimir Recibo A4 / 80mm"
                         >
                           <Printer className="w-4 h-4" />
@@ -522,7 +522,7 @@ export const PdvVendasView: React.FC<Props> = ({
                             type="button"
                             disabled={isBlocked}
                             onClick={() => handleCancelSale(v)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 disabled:opacity-40 cursor-pointer ml-1"
+                            className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 disabled:opacity-40 cursor-pointer ml-1"
                             title="Cancelar Venda e Estornar Estoque"
                           >
                             <Ban className="w-4 h-4" />

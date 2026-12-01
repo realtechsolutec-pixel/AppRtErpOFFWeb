@@ -36,21 +36,21 @@ export const PrintReceiptModal: React.FC<Props> = ({config, os, venda, onClose})
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex flex-col items-center justify-center p-0 sm:p-4 overflow-y-auto print:static print:bg-white print:p-0">
+    <div className="fixed inset-0 z-50 bg-zinc-950/70 backdrop-blur-sm flex flex-col items-center justify-center p-0 sm:p-4 overflow-y-auto print:static print:bg-white print:p-0">
       {/* Controls Bar (hidden on print) */}
-      <div className="no-print w-full max-w-4xl bg-white dark:bg-slate-900 border-b sm:border sm:rounded-t-2xl border-slate-200 dark:border-slate-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print w-full max-w-4xl bg-white dark:bg-zinc-900 border-b sm:border sm:rounded-t-2xl border-zinc-200 dark:border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-slate-900 dark:text-white">
+          <span className="text-sm font-semibold text-zinc-900 dark:text-white">
             Impressão · {os ? `OS #${os.numero_os}` : `Venda #${venda?.numero_venda}`}
           </span>
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 ml-2">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-800 border border-blue-100 dark:border-zinc-700 ml-2">
             <button
               type="button"
               onClick={() => setFormat('a4')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                 format === 'a4'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
@@ -61,8 +61,8 @@ export const PrintReceiptModal: React.FC<Props> = ({config, os, venda, onClose})
               onClick={() => setFormat('thermal')}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
                 format === 'thermal'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
               }`}
             >
               <Receipt className="w-3.5 h-3.5" />
@@ -83,7 +83,7 @@ export const PrintReceiptModal: React.FC<Props> = ({config, os, venda, onClose})
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+            className="p-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
             aria-label="Fechar impressão"
           >
             <X className="w-4 h-4" />
@@ -92,7 +92,7 @@ export const PrintReceiptModal: React.FC<Props> = ({config, os, venda, onClose})
       </div>
 
       {/* Printable Preview Area */}
-      <div className="w-full max-w-4xl bg-slate-200 dark:bg-slate-950 sm:border-x sm:border-b border-slate-200 dark:border-slate-800 sm:rounded-b-2xl p-4 sm:p-8 overflow-y-auto max-h-[85vh] print:max-h-none print:p-0 print:bg-white print:border-0 print:overflow-visible">
+      <div className="w-full max-w-4xl bg-zinc-200 dark:bg-zinc-950 sm:border-x sm:border-b border-zinc-200 dark:border-zinc-800 sm:rounded-b-2xl p-4 sm:p-8 overflow-y-auto max-h-[85vh] print:max-h-none print:p-0 print:bg-white print:border-0 print:overflow-visible">
         {format === 'a4' ? (
           <div className="print-a4-container bg-white text-black mx-auto max-w-[210mm] p-8 shadow-md print:shadow-none print:p-0 space-y-5 text-xs leading-relaxed">
             {/* A4 Header */}
@@ -103,11 +103,11 @@ export const PrintReceiptModal: React.FC<Props> = ({config, os, venda, onClose})
                     src={config.logo_url}
                     alt={storeName}
                     referrerPolicy="no-referrer"
-                    className="w-16 h-16 object-contain border border-neutral-200 rounded p-1"
+                    className="w-24 h-24 object-contain border border-neutral-200 rounded-lg p-1.5"
                   />
                 )}
                 <div>
-                  <h1 className="text-lg font-bold uppercase tracking-tight">{storeName}</h1>
+                  <h1 className="text-2xl font-extrabold uppercase tracking-tight">{storeName}</h1>
                   {storeDoc && <p className="font-mono">CNPJ/CPF: {storeDoc}</p>}
                   {storePhone && <p>Telefone / WhatsApp: {storePhone}</p>}
                   {storeAddr && <p>{storeAddr}</p>}
@@ -283,10 +283,10 @@ export const PrintReceiptModal: React.FC<Props> = ({config, os, venda, onClose})
                   src={config.logo_url}
                   alt={storeName}
                   referrerPolicy="no-referrer"
-                  className="w-12 h-12 object-contain mx-auto mb-1 grayscale"
+                  className="w-16 h-16 object-contain mx-auto mb-1.5 grayscale"
                 />
               )}
-              <p className="font-bold text-xs uppercase">{storeName}</p>
+              <p className="font-extrabold text-sm uppercase">{storeName}</p>
               {storeDoc && <p>CNPJ: {storeDoc}</p>}
               {storePhone && <p>Tel: {storePhone}</p>}
               {storeAddr && <p className="text-[10px]">{storeAddr}</p>}

@@ -147,12 +147,12 @@ export const CatalogoView: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       {/* Public Storefront Share Banner */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
             Vitrine Pública do Catálogo Online ({config?.catalogo_ativo === false ? 'Desativada' : 'Ativa'})
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-all font-mono">
+          <p className="text-xs text-blue-700 dark:text-blue-400 mt-0.5 break-all font-mono">
             {publicUrl}
           </p>
         </div>
@@ -160,7 +160,7 @@ export const CatalogoView: React.FC<Props> = ({
           <button
             type="button"
             onClick={handleCopyLink}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-zinc-700 bg-blue-50/60 dark:bg-zinc-950 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-zinc-800 cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
             <span>{copied ? 'Link Copiado!' : 'Copiar Link'}</span>
@@ -168,7 +168,7 @@ export const CatalogoView: React.FC<Props> = ({
           <button
             type="button"
             onClick={onOpenPublicPreview}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:hover:bg-blue-700 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm"
           >
             <span>Abrir Vitrine do Cliente</span>
             <ExternalLink className="w-3.5 h-3.5" />
@@ -178,14 +178,14 @@ export const CatalogoView: React.FC<Props> = ({
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-800 border border-blue-100 dark:border-zinc-700">
           <button
             type="button"
             onClick={() => setTab('servicos')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
               tab === 'servicos'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
             }`}
           >
             <Wrench className="w-3.5 h-3.5" />
@@ -196,8 +196,8 @@ export const CatalogoView: React.FC<Props> = ({
             onClick={() => setTab('pedidos')}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
               tab === 'pedidos'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-blue-600 text-white shadow-sm'
+                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
             }`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
@@ -210,7 +210,7 @@ export const CatalogoView: React.FC<Props> = ({
             type="button"
             onClick={openCreate}
             disabled={isBlocked}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm"
           >
             <Plus className="w-4 h-4" />
             <span>Novo Serviço</span>
@@ -225,34 +225,34 @@ export const CatalogoView: React.FC<Props> = ({
       )}
 
       {tab === 'servicos' ? (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
           {servicos.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
               Nenhum serviço cadastrado na tabela de preços padrão.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-blue-50 dark:divide-zinc-800">
               {servicos.map((s) => (
                 <div key={s.id} className="p-4 flex items-center justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white">{s.nome}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-white">{s.nome}</p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
                       {s.categoria} · Garantia {s.garantia_dias} dias
                       {s.tempo_estimado ? ` · Prazo: ${s.tempo_estimado}` : ''}
                     </p>
                     {s.descricao && (
-                      <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">{s.descricao}</p>
+                      <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">{s.descricao}</p>
                     )}
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono tabular-nums font-bold text-sm text-slate-900 dark:text-white">
+                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-900 dark:text-white">
                       {formatCurrency(s.valor_padrao)}
                     </span>
                     <button
                       type="button"
                       onClick={() => openEdit(s)}
                       disabled={isBlocked}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 cursor-pointer"
+                      className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer"
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
@@ -260,7 +260,7 @@ export const CatalogoView: React.FC<Props> = ({
                       type="button"
                       onClick={() => handleDelete(s.id)}
                       disabled={isBlocked}
-                      className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 cursor-pointer"
+                      className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -271,18 +271,18 @@ export const CatalogoView: React.FC<Props> = ({
           )}
         </div>
       ) : (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
           {pedidosCatalogo.length === 0 ? (
-            <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
               Nenhum pedido recebido pelo catálogo online ainda.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div className="divide-y divide-blue-50 dark:divide-zinc-800">
               {pedidosCatalogo.map((p) => (
                 <div key={p.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                      <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                      <span className="font-mono font-bold text-zinc-900 dark:text-white">
                         Pedido #{p.numero_pedido}
                       </span>
                       <span>·</span>
@@ -290,13 +290,13 @@ export const CatalogoView: React.FC<Props> = ({
                       <span>·</span>
                       <span className="font-mono tabular-nums">{formatDateTime(p.created_at)}</span>
                     </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                    <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
                       {p.forma_pagamento} · Status: <strong>{p.status}</strong> ·{' '}
                       {(p.itens || []).length} item(ns)
                     </p>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono tabular-nums font-bold text-sm text-slate-900 dark:text-white">
+                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-900 dark:text-white">
                       {formatCurrency(p.valor_total)}
                     </span>
                     {p.status === 'AGUARDANDO_PAGAMENTO' && !p.venda_id && (
@@ -320,23 +320,23 @@ export const CatalogoView: React.FC<Props> = ({
 
       {/* Modal Service */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
                 {editing ? 'Editar Serviço' : 'Novo Serviço'}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-500 cursor-pointer"
+                className="p-1.5 rounded-lg text-zinc-500 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSave} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Nome do Serviço *
                 </label>
                 <input
@@ -344,23 +344,23 @@ export const CatalogoView: React.FC<Props> = ({
                   required
                   value={nome}
                   onChange={(e) => setNome(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Categoria
                   </label>
                   <input
                     type="text"
                     value={categoria}
                     onChange={(e) => setCategoria(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Valor Padrão (R$)
                   </label>
                   <input
@@ -370,13 +370,13 @@ export const CatalogoView: React.FC<Props> = ({
                     required
                     value={valorPadrao}
                     onChange={(e) => setValorPadrao(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Garantia (dias)
                   </label>
                   <input
@@ -384,37 +384,37 @@ export const CatalogoView: React.FC<Props> = ({
                     min="0"
                     value={garantiaDias}
                     onChange={(e) => setGarantiaDias(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Tempo Estimado
                   </label>
                   <input
                     type="text"
                     value={tempoEstimado}
                     onChange={(e) => setTempoEstimado(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Descrição
                 </label>
                 <textarea
                   rows={2}
                   value={descricao}
                   onChange={(e) => setDescricao(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                 />
               </div>
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>

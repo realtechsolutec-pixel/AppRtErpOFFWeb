@@ -82,7 +82,6 @@ export default function App() {
   const [section, setSection] = useState<AppSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Workshop Context & Data
   const [ownerId, setOwnerId] = useState<string>('');
   const [isAdmin, setIsAdmin] = useState<boolean>(true);
   const [dataLoading, setDataLoading] = useState<boolean>(false);
@@ -102,7 +101,6 @@ export default function App() {
   const [pedidosCatalogo, setPedidosCatalogo] = useState<PedidoCatalogo[]>([]);
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
 
-  // Print Modal
   const [printOs, setPrintOs] = useState<OrdemServico | null>(null);
   const [printVenda, setPrintVenda] = useState<Venda | null>(null);
 
@@ -148,7 +146,6 @@ export default function App() {
       const metaOwnerId = String(user.user_metadata?.owner_id || '').trim();
       const userEmail = (user.email || '').toLowerCase();
 
-      // Claim pending funcionario invite if email matches
       if (metaRole === 'FUNCIONARIO' || userEmail) {
         const {data: pendingFunc} = await supabase
           .from('funcionarios')
@@ -174,7 +171,6 @@ export default function App() {
         }
       }
 
-      // Resolve workshop owner_id & admin flag via SQL functions
       const [{data: resolvedOwner}, {data: resolvedAdmin}] = await Promise.all([
         supabase.rpc('get_workshop_owner_id'),
         supabase.rpc('is_workshop_admin'),
@@ -187,7 +183,6 @@ export default function App() {
       setOwnerId(effectiveOwner);
       setIsAdmin(effectiveAdmin);
 
-      // Fetch operational tables in parallel
       const [
         cfgRes,
         subRes,
@@ -226,7 +221,6 @@ export default function App() {
       setPedidosCatalogo((pedCatRes.data as PedidoCatalogo[]) || []);
       setFuncionarios((funcRes.data as Funcionario[]) || []);
 
-      // Fetch admin-only tables
       if (effectiveAdmin) {
         const [finRes, metasRes] = await Promise.all([
           supabase.from('transacoes_financeiras').select('*').order('data_vencimento', {ascending: false}),
@@ -251,7 +245,6 @@ export default function App() {
     }
   }, [session, loadWorkshopData]);
 
-  // SaaS subscription check
   const {isBlocked, daysRemaining} = useMemo(() => {
     if (!assinatura) return {isBlocked: false, daysRemaining: null};
     const todayStr = todayIsoDate();
@@ -264,7 +257,6 @@ export default function App() {
     return {isBlocked: blocked, daysRemaining: days};
   }, [assinatura]);
 
-  // Public Storefront Mode (?catalogo=<owner_id>)
   if (publicCatalogOwner) {
     return (
       <>
@@ -288,7 +280,7 @@ export default function App() {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sm text-slate-600 dark:text-slate-400">
+      <div className="min-h-screen flex items-center justify-center bg-[#EEF4FF] dark:bg-[#050914] text-sm font-medium text-blue-800 dark:text-blue-300">
         Carregando RTerp...
       </div>
     );
@@ -318,33 +310,33 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
-      {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="h-16 px-5 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
+    <div className="min-h-screen bg-[#EEF4FF] dark:bg-[#050914] text-zinc-950 dark:text-white flex">
+      {/* Desktop Blue Sidebar with White Typography */}
+      <aside className="no-print hidden lg:flex lg:flex-col lg:w-64 lg:fixed lg:inset-y-0 border-r border-blue-800 bg-gradient-to-b from-blue-700 via-blue-700 to-blue-800 dark:from-blue-900 dark:to-zinc-950 text-white shadow-sm">
+        <div className="px-4 py-4 flex items-center gap-3.5 border-b border-blue-600/70 dark:border-blue-800/80">
           {config?.logo_url ? (
             <img
               src={config.logo_url}
               alt="Logo"
               referrerPolicy="no-referrer"
-              className="w-8 h-8 rounded-lg object-contain border border-slate-200 dark:border-slate-700 bg-white"
+              className="w-14 h-14 rounded-xl object-contain border border-white/25 bg-white p-1 shadow-sm shrink-0"
             />
           ) : (
-            <div className="w-8 h-8 rounded-lg bg-slate-900 dark:bg-blue-600 text-white flex items-center justify-center font-display font-bold text-sm">
+            <div className="w-14 h-14 rounded-xl bg-zinc-950 text-white border border-blue-400/40 shadow-sm flex items-center justify-center font-display font-extrabold text-lg shrink-0">
               RT
             </div>
           )}
           <div className="min-w-0">
-            <p className="font-display font-bold text-sm text-slate-900 dark:text-white truncate">
+            <p className="font-display font-extrabold text-lg leading-tight tracking-tight text-white line-clamp-2">
               {config?.nome_loja || 'RTerp'}
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+            <p className="text-xs text-blue-100/90 mt-0.5 truncate">
               {isAdmin ? 'Administrador' : 'Técnico / Operacional'}
             </p>
           </div>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
@@ -353,56 +345,80 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setSection(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`group relative overflow-hidden w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 active:scale-[0.985] before:pointer-events-none before:absolute before:inset-0 before:-translate-x-full before:bg-gradient-to-r before:from-transparent before:via-white/12 before:to-transparent before:transition-transform before:duration-500 hover:before:translate-x-full ${
                   active
-                    ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-gradient-to-r from-zinc-950 via-zinc-900 to-zinc-950 text-white font-semibold shadow-[0_8px_20px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.16)] ring-1 ring-white/25'
+                    : 'text-white/90 font-medium hover:text-white hover:bg-white/12 hover:ring-1 hover:ring-white/20 hover:translate-x-0.5'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{item.label}</span>
+                <span
+                  className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${
+                    active
+                      ? 'bg-blue-600 text-white shadow-[0_2px_10px_rgba(37,99,235,0.45)] ring-1 ring-blue-400/50'
+                      : 'bg-white/12 text-white ring-1 ring-white/15 group-hover:bg-white/20'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </span>
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
-          <div className="px-3 py-1.5">
-            <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{currentUserName}</p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{session.user.email}</p>
+        <div className="p-3 border-t border-blue-600/70 dark:border-blue-800/80 space-y-2">
+          <div className="px-3 py-2.5 rounded-xl bg-blue-900/50 dark:bg-blue-950/70 ring-1 ring-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
+            <p className="text-xs font-semibold text-white truncate">{currentUserName}</p>
+            <p className="text-[11px] text-blue-100 truncate">{session.user.email}</p>
           </div>
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-white/95 hover:text-white hover:bg-white/12 hover:ring-1 hover:ring-white/20 active:scale-[0.985] transition-all duration-200 cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            <span className="w-7 h-7 rounded-lg bg-white/12 ring-1 ring-white/15 flex items-center justify-center shrink-0">
+              <LogOut className="w-3.5 h-3.5 text-white" />
+            </span>
             <span>Sair do Sistema</span>
           </button>
         </div>
       </aside>
 
-      {/* Mobile Drawer Navigation */}
+      {/* Mobile Drawer Navigation (Blue with White Text) */}
       {mobileMenuOpen && (
         <div className="no-print fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] bg-white dark:bg-slate-900 h-full flex flex-col border-r border-slate-200 dark:border-slate-800 z-10">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-              <span className="font-display font-bold text-base text-slate-900 dark:text-white">
-                {config?.nome_loja || 'RTerp'}
-              </span>
+          <div className="relative w-72 max-w-[85vw] bg-gradient-to-b from-blue-700 to-blue-800 dark:from-blue-900 dark:to-zinc-950 text-white h-full flex flex-col border-r border-blue-800 z-10">
+            <div className="px-4 py-3.5 flex items-center justify-between gap-3 border-b border-blue-600/70">
+              <div className="flex items-center gap-3 min-w-0">
+                {config?.logo_url ? (
+                  <img
+                    src={config.logo_url}
+                    alt="Logo"
+                    referrerPolicy="no-referrer"
+                    className="w-11 h-11 rounded-xl object-contain border border-white/25 bg-white p-1 shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-xl bg-zinc-950 text-white border border-blue-400/40 flex items-center justify-center font-display font-extrabold text-base shrink-0">
+                    RT
+                  </div>
+                )}
+                <span className="font-display font-extrabold text-lg leading-tight text-white truncate">
+                  {config?.nome_loja || 'RTerp'}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="p-2 rounded-lg text-slate-500 cursor-pointer"
+                className="p-2 rounded-lg text-white hover:bg-blue-600/80 cursor-pointer shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+            <nav className="flex-1 p-3 space-y-1.5 overflow-y-auto">
               {visibleNav.map((item) => {
                 const Icon = item.icon;
                 const active = section === item.id;
@@ -414,25 +430,35 @@ export default function App() {
                       setSection(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-lg text-sm font-medium cursor-pointer ${
+                    className={`group relative overflow-hidden w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] cursor-pointer active:scale-[0.985] ${
                       active
-                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-semibold'
-                        : 'text-slate-700 dark:text-slate-300'
+                        ? 'bg-gradient-to-r from-zinc-950 via-zinc-900 to-zinc-950 text-white font-semibold shadow-[0_8px_20px_-6px_rgba(0,0,0,0.6),inset_0_1px_0_rgba(255,255,255,0.16)] ring-1 ring-white/25'
+                        : 'text-white/95 font-medium hover:bg-white/12 hover:ring-1 hover:ring-white/20'
                     }`}
                   >
-                    <Icon className="w-4 h-4" />
+                    <span
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${
+                        active
+                          ? 'bg-blue-600 text-white shadow-[0_2px_10px_rgba(37,99,235,0.45)] ring-1 ring-blue-400/50'
+                          : 'bg-white/12 text-white ring-1 ring-white/15'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 text-white" />
+                    </span>
                     <span>{item.label}</span>
                   </button>
                 );
               })}
             </nav>
-            <div className="p-3 border-t border-slate-200 dark:border-slate-800">
+            <div className="p-3 border-t border-blue-600/70">
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full flex items-center gap-2.5 px-3.5 py-3 rounded-lg text-sm font-medium text-red-600 cursor-pointer"
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-white hover:bg-white/12 hover:ring-1 hover:ring-white/20 active:scale-[0.985] transition-all duration-200 cursor-pointer"
               >
-                <LogOut className="w-4 h-4" />
+                <span className="w-8 h-8 rounded-lg bg-white/12 ring-1 ring-white/15 flex items-center justify-center shrink-0">
+                  <LogOut className="w-4 h-4 text-white" />
+                </span>
                 <span>Sair</span>
               </button>
             </div>
@@ -442,18 +468,19 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-64 flex flex-col min-w-0 pb-20 lg:pb-8">
-        {/* Top Header */}
-        <header className="no-print sticky top-0 z-30 h-14 sm:h-16 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-4">
+        {/* Top White Header with Blue Accents */}
+        <header className="no-print sticky top-0 z-30 h-14 sm:h-16 bg-white/95 dark:bg-zinc-950/95 backdrop-blur-md border-b border-blue-200/80 dark:border-blue-900/60 px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="lg:hidden p-2 -ml-2 rounded-lg text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
               aria-label="Abrir menu"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-base sm:text-lg font-display font-bold text-slate-900 dark:text-white truncate">
+            <div className="hidden sm:block w-1 h-5 rounded-full bg-blue-600 shrink-0" />
+            <h1 className="text-base sm:text-lg font-display font-bold text-zinc-950 dark:text-white truncate">
               {currentTitle}
             </h1>
           </div>
@@ -463,7 +490,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="p-2 rounded-xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/70 dark:bg-zinc-900 text-blue-700 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-zinc-800 hover:-translate-y-0.5 active:scale-95 transition-all duration-200 shadow-xs cursor-pointer"
               title={darkMode ? 'Tema Claro' : 'Tema Escuro'}
               aria-label="Alternar tema"
             >
@@ -487,7 +514,7 @@ export default function App() {
           )}
 
           {dataLoading && !config && ordens.length === 0 ? (
-            <div className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">
+            <div className="py-16 text-center text-sm text-zinc-500 dark:text-zinc-400">
               Sincronizando dados da oficina...
             </div>
           ) : (
@@ -513,6 +540,9 @@ export default function App() {
                   isBlocked={isBlocked}
                   clientes={clientes}
                   ordens={ordens}
+                  vendas={vendas}
+                  onPrintOs={(os) => setPrintOs(os)}
+                  onPrintVenda={(v) => setPrintVenda(v)}
                   onRefresh={loadWorkshopData}
                 />
               )}
@@ -601,10 +631,15 @@ export default function App() {
             </>
           )}
         </main>
+
+        <footer className="no-print max-w-[1440px] w-full mx-auto px-4 sm:px-6 pt-2 pb-4 text-center text-xs text-zinc-600 dark:text-zinc-400">
+          Desenvolvido por{' '}
+          <span className="font-semibold text-blue-700 dark:text-blue-400">Realtech Soluções</span>
+        </footer>
       </div>
 
-      {/* Mobile Fixed Bottom Navigation Bar (Thumb Zone, <= 15% viewport height) */}
-      <nav className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-4 h-16 pb-safe">
+      {/* Mobile Fixed Bottom Navigation Bar (Blue with White Text) */}
+      <nav className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-blue-800 to-blue-700 dark:from-zinc-950 dark:to-blue-950 text-white border-t border-blue-600/60 shadow-[0_-6px_24px_rgba(15,23,42,0.2)] grid grid-cols-4 h-16 pb-safe px-2 py-1.5 gap-1.5">
         {[
           {id: 'dashboard' as AppSection, label: 'Início', icon: LayoutDashboard},
           {id: 'ordens' as AppSection, label: 'Ordens', icon: ClipboardList},
@@ -618,18 +653,25 @@ export default function App() {
               key={tab.id}
               type="button"
               onClick={() => setSection(tab.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium cursor-pointer ${
-                active ? 'text-blue-600 dark:text-blue-400' : 'text-slate-500 dark:text-slate-400'
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-95 ${
+                active
+                  ? 'bg-gradient-to-b from-zinc-900 to-zinc-950 text-white font-semibold shadow-[0_4px_14px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.16)] ring-1 ring-white/25 -translate-y-0.5'
+                  : 'text-white/85 hover:bg-white/12 hover:text-white'
               }`}
             >
-              <Icon className="w-5 h-5" />
+              <span
+                className={`px-2 py-0.5 rounded-lg transition-colors ${
+                  active ? 'bg-blue-600/90 text-white' : ''
+                }`}
+              >
+                <Icon className="w-4 h-4 text-white" />
+              </span>
               <span>{tab.label}</span>
             </button>
           );
         })}
       </nav>
 
-      {/* Print Receipt Modal (A4 / 80mm) */}
       {(printOs || printVenda) && (
         <PrintReceiptModal
           config={config}

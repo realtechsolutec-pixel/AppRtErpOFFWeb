@@ -185,31 +185,31 @@ export const FinanceiroView: React.FC<Props> = ({
     <div className="space-y-5">
       {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Saldo Realizado</p>
+        <div className="rounded-xl border border-blue-700 bg-gradient-to-br from-blue-600 to-blue-700 text-white p-4 shadow-sm">
+          <p className="text-xs text-blue-100">Saldo Realizado</p>
           <p
             className={`mt-1 text-xl font-display font-bold font-mono tabular-nums ${
-              totals.saldo >= 0 ? 'text-slate-900 dark:text-white' : 'text-red-600 dark:text-red-400'
+              totals.saldo >= 0 ? 'text-white' : 'text-red-200'
             }`}
           >
             {formatCurrency(totals.saldo)}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">Entradas Pagas</p>
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">Entradas Pagas</p>
           <p className="mt-1 text-xl font-display font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
             {formatCurrency(totals.recebido)}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">A Receber (Pendente)</p>
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+          <p className="text-xs text-zinc-500 dark:text-zinc-400">A Receber (Pendente)</p>
           <p className="mt-1 text-xl font-display font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400">
             {formatCurrency(totals.aReceber)}
           </p>
         </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">A Pagar (Pendente)</p>
-          <p className="mt-1 text-xl font-display font-bold font-mono tabular-nums text-red-600 dark:text-red-400">
+        <div className="rounded-xl border border-zinc-900 dark:border-zinc-800 bg-zinc-950 text-white p-4 shadow-sm">
+          <p className="text-xs text-zinc-300">A Pagar (Pendente)</p>
+          <p className="mt-1 text-xl font-display font-bold font-mono tabular-nums text-red-400">
             {formatCurrency(totals.aPagar)}
           </p>
         </div>
@@ -218,7 +218,7 @@ export const FinanceiroView: React.FC<Props> = ({
       {/* Filters & Action */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-800 border border-blue-100 dark:border-zinc-700">
             {(['LOJA', 'PESSOAL', 'TODOS'] as const).map((s) => (
               <button
                 key={s}
@@ -226,8 +226,8 @@ export const FinanceiroView: React.FC<Props> = ({
                 onClick={() => setEscopoFilter(s)}
                 className={`px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
                   escopoFilter === s
-                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
-                    : 'text-slate-600 dark:text-slate-400'
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
                 }`}
               >
                 {s === 'LOJA' ? 'Oficina / Loja' : s === 'PESSOAL' ? 'Pessoal' : 'Todos'}
@@ -238,7 +238,7 @@ export const FinanceiroView: React.FC<Props> = ({
           <select
             value={tipoFilter}
             onChange={(e) => setTipoFilter(e.target.value as 'TODOS' | 'RECEBER' | 'PAGAR')}
-            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+            className="rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200"
           >
             <option value="TODOS">Entradas e Saídas</option>
             <option value="RECEBER">Somente A Receber</option>
@@ -248,7 +248,7 @@ export const FinanceiroView: React.FC<Props> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'TODOS' | 'PENDENTE' | 'PAGO')}
-            className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200"
+            className="rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs font-medium text-zinc-700 dark:text-zinc-200"
           >
             <option value="TODOS">Todos os Status</option>
             <option value="PAGO">Pago</option>
@@ -256,13 +256,13 @@ export const FinanceiroView: React.FC<Props> = ({
           </select>
 
           <div className="relative min-w-[200px]">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar lançamento..."
-              className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
+              className="w-full pl-8 pr-3 py-2 rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-xs text-zinc-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
         </div>
@@ -271,7 +271,7 @@ export const FinanceiroView: React.FC<Props> = ({
           type="button"
           onClick={openCreate}
           disabled={isBlocked}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer shrink-0"
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer shrink-0 shadow-sm"
         >
           <Plus className="w-4 h-4" />
           <span>Novo Lançamento</span>
@@ -285,16 +285,16 @@ export const FinanceiroView: React.FC<Props> = ({
       )}
 
       {/* Ledger Table */}
-      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+      <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
         {scopedList.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
             Nenhuma transação financeira encontrada para estes filtros.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+                <tr className="border-b border-blue-100 dark:border-zinc-800 bg-blue-50/80 dark:bg-blue-950/30 text-xs font-semibold text-blue-950 dark:text-blue-100">
                   <th className="py-3 px-4">Descrição</th>
                   <th className="py-3 px-4 hidden md:table-cell">Vencimento / Forma</th>
                   <th className="py-3 px-4">Status</th>
@@ -302,9 +302,9 @@ export const FinanceiroView: React.FC<Props> = ({
                   <th className="py-3 px-4 text-right">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+              <tbody className="divide-y divide-blue-50 dark:divide-zinc-800 text-sm">
                 {scopedList.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                  <tr key={t.id} className="hover:bg-blue-50/40 dark:hover:bg-zinc-800/40">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2.5">
                         {t.tipo === 'RECEBER' ? (
@@ -313,15 +313,15 @@ export const FinanceiroView: React.FC<Props> = ({
                           <ArrowUpRight className="w-4 h-4 text-red-600 shrink-0" />
                         )}
                         <div className="min-w-0">
-                          <p className="font-medium text-slate-900 dark:text-white truncate">{t.descricao}</p>
-                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                          <p className="font-medium text-zinc-900 dark:text-white truncate">{t.descricao}</p>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400">
                             {t.categoria} · {t.escopo}
                             {t.is_conta_fixa ? ' · Conta Fixa' : ''}
                           </p>
                         </div>
                       </div>
                     </td>
-                    <td className="py-3 px-4 hidden md:table-cell text-xs text-slate-600 dark:text-slate-400">
+                    <td className="py-3 px-4 hidden md:table-cell text-xs text-zinc-600 dark:text-zinc-400">
                       <p className="font-mono tabular-nums">{formatDate(t.data_vencimento)}</p>
                       <p>{t.forma_pagamento || 'PIX'}</p>
                     </td>
@@ -358,7 +358,7 @@ export const FinanceiroView: React.FC<Props> = ({
                         type="button"
                         onClick={() => openEdit(t)}
                         disabled={isBlocked}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 cursor-pointer"
+                        className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer"
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
@@ -366,7 +366,7 @@ export const FinanceiroView: React.FC<Props> = ({
                         type="button"
                         onClick={() => handleDelete(t.id)}
                         disabled={isBlocked}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-red-600 cursor-pointer ml-1"
+                        className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 cursor-pointer ml-1"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -381,23 +381,23 @@ export const FinanceiroView: React.FC<Props> = ({
 
       {/* Modal */}
       {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
+              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
                 {editing ? 'Editar Lançamento' : 'Novo Lançamento Financeiro'}
               </h3>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-500 cursor-pointer"
+                className="p-1.5 rounded-lg text-zinc-500 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <form onSubmit={handleSave} className="mt-4 space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                   Descrição *
                 </label>
                 <input
@@ -405,45 +405,45 @@ export const FinanceiroView: React.FC<Props> = ({
                   required
                   value={descricao}
                   onChange={(e) => setDescricao(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                 />
               </div>
 
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Tipo
                   </label>
                   <select
                     value={tipo}
                     onChange={(e) => setTipo(e.target.value as 'RECEBER' | 'PAGAR')}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
                   >
                     <option value="RECEBER">Entrada (Receber)</option>
                     <option value="PAGAR">Saída (Pagar)</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Escopo
                   </label>
                   <select
                     value={escopo}
                     onChange={(e) => setEscopo(e.target.value as 'LOJA' | 'PESSOAL')}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
                   >
                     <option value="LOJA">Oficina / Loja</option>
                     <option value="PESSOAL">Pessoal</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Status
                   </label>
                   <select
                     value={status}
                     onChange={(e) => setStatus(e.target.value as 'PENDENTE' | 'PAGO')}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
                   >
                     <option value="PAGO">Pago</option>
                     <option value="PENDENTE">Pendente</option>
@@ -453,7 +453,7 @@ export const FinanceiroView: React.FC<Props> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Valor (R$) *
                   </label>
                   <input
@@ -463,25 +463,25 @@ export const FinanceiroView: React.FC<Props> = ({
                     required
                     value={valor}
                     onChange={(e) => setValor(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Categoria
                   </label>
                   <input
                     type="text"
                     value={categoria}
                     onChange={(e) => setCategoria(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Data Vencimento
                   </label>
                   <input
@@ -489,17 +489,17 @@ export const FinanceiroView: React.FC<Props> = ({
                     required
                     value={dataVencimento}
                     onChange={(e) => setDataVencimento(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
                     Forma de Pagamento
                   </label>
                   <select
                     value={formaPagamento}
                     onChange={(e) => setFormaPagamento(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
                   >
                     <option value="PIX">PIX</option>
                     <option value="DINHEIRO">Dinheiro</option>
@@ -510,7 +510,7 @@ export const FinanceiroView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={isContaFixa}
@@ -523,7 +523,7 @@ export const FinanceiroView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>
