@@ -1,8 +1,6 @@
 {
   "name": "RTerp",
-  "description": "Sistema ERP/CRM para oficina de manutenção eletrônica e segurança eletrônica com Supabase, OS em lista/Kanban, comprovante PDF/térmico, estoque e financeiro.",
+  "description": "Sistema ERP para Assistência Técnica e Oficina com Supabase, Ordens de Serviço, Estoque, PDV, Catálogo Online, Financeiro e Comissões.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
