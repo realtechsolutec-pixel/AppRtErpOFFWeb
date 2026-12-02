@@ -106,8 +106,8 @@ export const CatalogoView: React.FC<Props> = ({
         const {error: inErr} = await supabase.from('servicos_catalogo').insert(payload);
         if (inErr) throw inErr;
       }
-      await onRefresh();
       setModalOpen(false);
+      await onRefresh();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -334,6 +334,11 @@ export const CatalogoView: React.FC<Props> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {error && (
+              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300">
+                {error}
+              </div>
+            )}
             <form onSubmit={handleSave} className="mt-4 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">

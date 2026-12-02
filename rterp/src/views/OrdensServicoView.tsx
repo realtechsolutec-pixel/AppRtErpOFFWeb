@@ -121,12 +121,12 @@ export const OrdensServicoView: React.FC<Props> = ({
     return ordens.filter((os) => {
       if (statusFilter === 'ATIVAS' && ['ENTREGUE', 'FINALIZADO', 'ABANDONADO'].includes(os.status)) return false;
       if (statusFilter !== 'ATIVAS' && statusFilter !== 'TODAS' && os.status !== statusFilter) return false;
-      if (tipoFilter !== 'TODOS' && os.tipo_atendimento !== tipoFilter) return false;
+      if (tipoFilter !== 'TODOS' && (os.tipo_atendimento || 'LOJA') !== tipoFilter) return false;
       if (!q) return true;
       return (
         String(os.numero_os).includes(q) ||
-        os.cliente_nome.toLowerCase().includes(q) ||
-        os.equipamento.toLowerCase().includes(q) ||
+        (os.cliente_nome || '').toLowerCase().includes(q) ||
+        (os.equipamento || '').toLowerCase().includes(q) ||
         (os.marca_modelo || '').toLowerCase().includes(q) ||
         (os.tecnico_nome || '').toLowerCase().includes(q)
       );
@@ -173,7 +173,6 @@ export const OrdensServicoView: React.FC<Props> = ({
     setOsFabricante('');
     setLancarFinanceiro(false);
     setError(null);
-    setNeedsStatusSqlUpdate(false);
     setModalOpen(true);
   };
 
@@ -204,13 +203,12 @@ export const OrdensServicoView: React.FC<Props> = ({
     setGarantiaDias(String(os.garantia_dias ?? 90));
     setTipoAtendimento(os.tipo_atendimento || 'LOJA');
     setMarcaAutorizada(os.marca_autorizada || '');
-    setNumeroNf(os.numero_nf || '');
+    setNumeroNf(os.numero_nota_fiscal || '');
     setDataCompraNf(os.data_compra_nf || '');
-    setLojaCompra(os.loja_compra || '');
-    setOsFabricante(os.os_fabricante || '');
+    setLojaCompra(os.loja_revendedora || '');
+    setOsFabricante(os.numero_os_fabricante || '');
     setLancarFinanceiro(false);
     setError(null);
-    setNeedsStatusSqlUpdate(false);
     setModalOpen(true);
   };
 
@@ -218,8 +216,8 @@ export const OrdensServicoView: React.FC<Props> = ({
     setClienteId(id);
     const found = clientes.find((c) => c.id === id);
     if (found) {
-      setClienteNome(found.nome);
-      setClienteTelefone(found.telefone);
+      setClienteNome(found.nome || '');
+      setClienteTelefone(found.telefone || '');
     }
   };
 
@@ -258,54 +256,50 @@ export const OrdensServicoView: React.FC<Props> = ({
     setSaving(true);
     setError(null);
     try {
-      const {data: authData} = await supabase.auth.getUser();
-      const effectiveOwnerId = ownerId || authData.user?.id || '';
-      if (!effectiveOwnerId) {
-        throw new Error('Sessão expirada ou utilizador não autenticado.');
-      }
+      const nextNum =
+        editing?.numero_os ??
+        (ordens.length > 0 ? Math.max(...ordens.map((o) => o.numero_os)) + 1 : 1001);
 
-      const maxExistingOs =
-        ordens.length > 0 ? Math.max(...ordens.map((o) => Number(o.numero_os) || 1000)) : 1000;
-      const nextNum = editing?.numero_os ?? Math.max(1001, maxExistingOs + 1);
-
+      const parsedGarantia = parseInt(garantiaDias, 10);
       const payload = {
-        user_id: effectiveOwnerId,
+        user_id: ownerId,
         numero_os: nextNum,
         cliente_id: clienteId || null,
-        cliente_nome: clienteNome.trim(),
-        cliente_telefone: clienteTelefone.trim(),
+        cliente_nome: clienteNome.trim() || 'Cliente Avulso',
+        cliente_telefone: clienteTelefone.trim() || null,
         tecnico_id: tecnicoId || null,
-        tecnico_nome: tecnicoNome.trim(),
-        tecnico_email: tecnicoEmail.trim(),
-        criado_por_nome: editing?.criado_por_nome || currentUserName || 'Atendente',
+        tecnico_nome: tecnicoNome.trim() || '',
+        tecnico_email: tecnicoEmail.trim() || '',
+        criado_por_nome: editing?.criado_por_nome || currentUserName || '',
         comissao_percentual: Math.min(100, Math.max(0, Number(comissaoPct) || 0)),
-        categoria_equipamento: categoriaEquip,
-        equipamento: equipamento.trim(),
-        marca_modelo: marcaModelo.trim(),
-        numero_serie: numeroSerie.trim(),
-        acessorios_entregues: acessorios.trim(),
-        defeito_relatado: defeitoRelatado.trim(),
-        diagnostico_tecnico: diagnosticoTecnico.trim(),
-        pecas_utilizadas: pecasUtilizadas.trim(),
-        observacoes_produto: observacoesProduto.trim(),
+        categoria_equipamento: categoriaEquip || 'Eletrônica Geral',
+        equipamento: equipamento.trim() || '',
+        marca_modelo: marcaModelo.trim() || null,
+        numero_serie: numeroSerie.trim() || null,
+        acessorios_entregues: acessorios.trim() || null,
+        defeito_relatado: defeitoRelatado.trim() || '',
+        diagnostico_tecnico: diagnosticoTecnico.trim() || null,
+        pecas_utilizadas: pecasUtilizadas.trim() || null,
+        observacoes_produto: observacoesProduto.trim() || '',
         fotos_urls: Array.isArray(fotosUrls) ? fotosUrls : [],
-        status,
-        prioridade,
-        valor_mao_obra: Number(valorMaoObra) || 0,
-        valor_pecas: Number(valorPecas) || 0,
-        desconto: Number(desconto) || 0,
+        status: status || 'ABERTA',
+        prioridade: prioridade || 'NORMAL',
+        valor_mao_obra: Math.max(0, Number(valorMaoObra) || 0),
+        valor_pecas: Math.max(0, Number(valorPecas) || 0),
+        desconto: Math.max(0, Number(desconto) || 0),
         valor_total: computedTotal,
-        garantia_dias: parseInt(garantiaDias, 10) || 90,
-        tipo_atendimento: tipoAtendimento,
-        marca_autorizada: tipoAtendimento === 'AUTORIZADA' ? marcaAutorizada || null : null,
-        numero_nf: tipoAtendimento === 'AUTORIZADA' ? numeroNf.trim() || null : null,
-        data_compra_nf: tipoAtendimento === 'AUTORIZADA' ? dataCompraNf.trim() || null : null,
-        loja_compra: tipoAtendimento === 'AUTORIZADA' ? lojaCompra.trim() || null : null,
-        os_fabricante: tipoAtendimento === 'AUTORIZADA' ? osFabricante.trim() || null : null,
+        garantia_dias: Number.isFinite(parsedGarantia) ? Math.max(0, parsedGarantia) : 90,
+        data_entrada: editing?.data_entrada || new Date().toISOString(),
         data_saida:
           status === 'ENTREGUE' || status === 'FINALIZADO'
             ? editing?.data_saida || new Date().toISOString()
             : editing?.data_saida || null,
+        tipo_atendimento: tipoAtendimento || 'LOJA',
+        marca_autorizada: tipoAtendimento === 'AUTORIZADA' ? marcaAutorizada.trim() || null : null,
+        numero_nota_fiscal: tipoAtendimento === 'AUTORIZADA' ? numeroNf.trim() || null : null,
+        data_compra_nf: tipoAtendimento === 'AUTORIZADA' ? dataCompraNf.trim() || null : null,
+        loja_revendedora: tipoAtendimento === 'AUTORIZADA' ? lojaCompra.trim() || null : null,
+        numero_os_fabricante: tipoAtendimento === 'AUTORIZADA' ? osFabricante.trim() || null : null,
       };
 
       let savedOsId = editing?.id || '';
@@ -336,7 +330,7 @@ export const OrdensServicoView: React.FC<Props> = ({
           .maybeSingle();
 
         if (existingFin) {
-          await supabase
+          const {error: finUpErr} = await supabase
             .from('transacoes_financeiras')
             .update({
               valor: computedTotal,
@@ -344,9 +338,10 @@ export const OrdensServicoView: React.FC<Props> = ({
               data_pagamento: isConcludedPaid ? todayIsoDate() : null,
             })
             .eq('id', existingFin.id);
+          if (finUpErr) throw finUpErr;
         } else {
-          await supabase.from('transacoes_financeiras').insert({
-            user_id: effectiveOwnerId,
+          const {error: finInErr} = await supabase.from('transacoes_financeiras').insert({
+            user_id: ownerId,
             os_id: savedOsId,
             descricao: `OS #${nextNum} - ${clienteNome.trim()}`,
             categoria: 'Serviços / Reparo',
@@ -363,22 +358,22 @@ export const OrdensServicoView: React.FC<Props> = ({
                 ? `OS #${nextNum} finalizada (cliente recolheu e pagou)`
                 : `Lançamento vinculado à OS #${nextNum}`,
           });
+          if (finInErr) throw finInErr;
         }
       }
 
       setNeedsStatusSqlUpdate(false);
-      await onRefresh();
       setModalOpen(false);
+      await onRefresh();
     } catch (err) {
-      const anyErr = err as {code?: string; message?: string; details?: string};
+      const anyErr = err as {code?: string; message?: string};
       if (anyErr?.code === '23514' || anyErr?.message?.includes('ordens_servico_status_check')) {
         setNeedsStatusSqlUpdate(true);
         setError(
           'Seu banco Supabase ainda usa a restrição antiga sem o status FINALIZADO. Execute o comando SQL exibido abaixo no SQL Editor do Supabase para liberar.',
         );
       } else {
-        const baseMsg = extractErrorMessage(err);
-        setError(anyErr?.details ? `${baseMsg} (${anyErr.details})` : baseMsg);
+        setError(extractErrorMessage(err));
       }
     } finally {
       setSaving(false);
@@ -409,7 +404,7 @@ export const OrdensServicoView: React.FC<Props> = ({
           .maybeSingle();
 
         if (existingFin) {
-          await supabase
+          const {error: finUpErr} = await supabase
             .from('transacoes_financeiras')
             .update({
               status: 'PAGO',
@@ -417,8 +412,9 @@ export const OrdensServicoView: React.FC<Props> = ({
               valor: Number(os.valor_total || 0),
             })
             .eq('id', existingFin.id);
+          if (finUpErr) throw finUpErr;
         } else {
-          await supabase.from('transacoes_financeiras').insert({
+          const {error: finInErr} = await supabase.from('transacoes_financeiras').insert({
             user_id: ownerId,
             os_id: os.id,
             descricao: `OS #${os.numero_os} - ${os.cliente_nome}`,
@@ -433,6 +429,7 @@ export const OrdensServicoView: React.FC<Props> = ({
             is_conta_fixa: false,
             observacoes: `OS #${os.numero_os} finalizada (cliente recolheu e pagou)`,
           });
+          if (finInErr) throw finInErr;
         }
       }
 
@@ -964,4 +961,299 @@ export const OrdensServicoView: React.FC<Props> = ({
                   <select
                     value={categoriaEquip}
                     onChange={(e) => setCategoriaEquip(e.target.value)}
-                    className="w-full rounded
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Marca / Modelo
+                  </label>
+                  <input
+                    type="text"
+                    value={marcaModelo}
+                    onChange={(e) => setMarcaModelo(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Número de Série
+                  </label>
+                  <input
+                    type="text"
+                    value={numeroSerie}
+                    onChange={(e) => setNumeroSerie(e.target.value)}
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              {tipoAtendimento === 'AUTORIZADA' && (
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/50 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Marca Autorizada
+                    </label>
+                    <select
+                      value={marcaAutorizada}
+                      onChange={(e) => setMarcaAutorizada(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                    >
+                      {brands.map((b) => (
+                        <option key={b} value={b}>
+                          {b}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      OS Fabricante
+                    </label>
+                    <input
+                      type="text"
+                      value={osFabricante}
+                      onChange={(e) => setOsFabricante(e.target.value)}
+                      className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Número NF
+                    </label>
+                    <input
+                      type="text"
+                      value={numeroNf}
+                      onChange={(e) => setNumeroNf(e.target.value)}
+                      className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Data Compra NF
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="DD/MM/AAAA"
+                      value={dataCompraNf}
+                      onChange={(e) => setDataCompraNf(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Loja da Compra
+                    </label>
+                    <input
+                      type="text"
+                      value={lojaCompra}
+                      onChange={(e) => setLojaCompra(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                  Defeito Relatado pelo Cliente *
+                </label>
+                <textarea
+                  rows={2}
+                  required
+                  value={defeitoRelatado}
+                  onChange={(e) => setDefeitoRelatado(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Diagnóstico Técnico / Laudo
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={diagnosticoTecnico}
+                    onChange={(e) => setDiagnosticoTecnico(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Peças Utilizadas & Acessórios Entregues
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Peças aplicadas"
+                    value={pecasUtilizadas}
+                    onChange={(e) => setPecasUtilizadas(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white mb-2"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Acessórios (fonte, cabo, controle...)"
+                    value={acessorios}
+                    onChange={(e) => setAcessorios(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                  Observações do Produto / Estado Físico
+                </label>
+                <input
+                  type="text"
+                  value={observacoesProduto}
+                  onChange={(e) => setObservacoesProduto(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                />
+              </div>
+
+              {/* Fotos */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Fotos do Equipamento (WebP · bucket tecsec-midias)
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 px-2.5 py-1 text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 cursor-pointer">
+                    <ImagePlus className="w-3.5 h-3.5 text-blue-600" />
+                    <span>{uploadingPhoto ? 'Enviando...' : 'Adicionar Foto'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handlePhotoUpload}
+                      disabled={uploadingPhoto}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+                {fotosUrls.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {fotosUrls.map((url, idx) => (
+                      <div key={idx} className="relative w-16 h-16 rounded-lg overflow-hidden border border-zinc-200 dark:border-zinc-700">
+                        <img
+                          src={url}
+                          alt={`Foto OS ${idx + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setFotosUrls((prev) => prev.filter((_, i) => i !== idx))}
+                          className="absolute top-0.5 right-0.5 bg-zinc-950/75 text-white rounded p-0.5 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Valores */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Mão de Obra (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={valorMaoObra}
+                    onChange={(e) => setValorMaoObra(e.target.value)}
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Peças (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={valorPecas}
+                    onChange={(e) => setValorPecas(e.target.value)}
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Desconto (R$)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={desconto}
+                    onChange={(e) => setDesconto(e.target.value)}
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Garantia (dias)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={garantiaDias}
+                    onChange={(e) => setGarantiaDias(e.target.value)}
+                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Valor Total
+                  </label>
+                  <div className="px-3 py-2 rounded-lg bg-zinc-100 dark:bg-zinc-800 font-mono tabular-nums text-sm font-bold text-zinc-900 dark:text-white">
+                    {formatCurrency(computedTotal)}
+                  </div>
+                </div>
+              </div>
+
+              {isAdmin && (
+                <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={lancarFinanceiro}
+                    onChange={(e) => setLancarFinanceiro(e.target.checked)}
+                    className="rounded border-zinc-300 text-blue-600"
+                  />
+                  <span>Lançar automaticamente no Financeiro (Contas a Receber da Loja) ao salvar</span>
+                </label>
+              )}
+
+              <div className="pt-3 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                >
+                  {saving ? 'Salvando...' : editing ? 'Atualizar OS' : 'Criar Ordem de Serviço'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

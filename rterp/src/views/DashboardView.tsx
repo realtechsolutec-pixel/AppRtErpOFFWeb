@@ -135,8 +135,8 @@ export const DashboardView: React.FC<Props> = ({
         .upsert(payload, {onConflict: 'user_id'});
       if (error) throw error;
 
-      await onRefresh();
       setEditingMetas(false);
+      await onRefresh();
     } catch (err) {
       setMetaError(extractErrorMessage(err));
     } finally {

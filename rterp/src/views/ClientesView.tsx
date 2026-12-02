@@ -18,11 +18,11 @@ import {extractErrorMessage, formatCurrency, formatDate, OS_STATUS_META} from '.
 import {supabase} from '../lib/supabase';
 
 const CLIENTES_SQL_FIX = `ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'PF';
-ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS documento TEXT DEFAULT '';
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS documento TEXT DEFAULT NULL;
 ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS telefone TEXT NOT NULL DEFAULT '';
-ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS email TEXT DEFAULT '';
-ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS endereco TEXT DEFAULT '';
-ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS observacoes TEXT DEFAULT '';
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS email TEXT DEFAULT NULL;
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS endereco TEXT DEFAULT NULL;
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS observacoes TEXT DEFAULT NULL;
 ALTER TABLE public.clientes ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "clientes_select_own" ON public.clientes;
 CREATE POLICY "clientes_select_own" ON public.clientes FOR SELECT USING (user_id = (SELECT public.get_workshop_owner_id()));
@@ -184,232 +184,55 @@ export const ClientesView: React.FC<Props> = ({
 
     try {
       let effectiveOwnerId = ownerId.trim();
-      let authUserId = '';
       if (!effectiveOwnerId) {
         const {data: userData} = await supabase.auth.getUser();
-        authUserId = userData.user?.id || '';
-        effectiveOwnerId = authUserId;
+        effectiveOwnerId = userData.user?.id || '';
       }
 
       if (!effectiveOwnerId) {
         throw new Error('Sessão expirada. Faça login novamente para cadastrar clientes.');
       }
 
-      const sampleKeys = clientes.length > 0 ? new Set(Object.keys(clientes[0])) : null;
-      const ownerField =
-        sampleKeys && !sampleKeys.has('user_id') && sampleKeys.has('owner_id')
-          ? 'owner_id'
-          : 'user_id';
-      const phoneField =
-        sampleKeys && !sampleKeys.has('telefone') && sampleKeys.has('celular')
-          ? 'celular'
-          : 'telefone';
-      const docField =
-        sampleKeys && !sampleKeys.has('documento') && sampleKeys.has('cpf_cnpj')
-          ? 'cpf_cnpj'
-          : 'documento';
-      const obsField =
-        sampleKeys && !sampleKeys.has('observacoes') && sampleKeys.has('obs')
-          ? 'obs'
-          : 'observacoes';
-
-      const payload: Record<string, unknown> = {
-        [ownerField]: effectiveOwnerId,
+      const payload = {
+        user_id: effectiveOwnerId,
         nome: nomeTrimmed,
-        [phoneField]: telefoneTrimmed,
+        tipo: tipo === 'PJ' ? ('PJ' as const) : ('PF' as const),
+        documento: documento.trim() || null,
+        telefone: telefoneTrimmed,
+        email: email.trim() || null,
+        endereco: endereco.trim() || null,
+        observacoes: observacoes.trim() || null,
       };
 
-      if (!sampleKeys || sampleKeys.has('tipo')) payload.tipo = tipo;
-      if (!sampleKeys || sampleKeys.has(docField)) payload[docField] = documento.trim();
-      if (!sampleKeys || sampleKeys.has('email')) payload.email = email.trim();
-      if (!sampleKeys || sampleKeys.has('endereco')) payload.endereco = endereco.trim();
-      if (!sampleKeys || sampleKeys.has(obsField)) payload[obsField] = observacoes.trim();
-
-      let currentOwnerKey: string | null = ownerField;
-      let triedCpfCnpj = docField === 'cpf_cnpj';
-      let triedCpfAlias = false;
-      let triedObsAlias = obsField === 'obs';
-      let triedNotasAlias = false;
-      let triedCelularAlias = phoneField === 'celular';
-      let triedWhatsappAlias = false;
-      let triedOwnerAlias = ownerField === 'owner_id';
-      let triedOficinaAlias = false;
-      let triedAuthUidRls = false;
-      let tipoCheckStep = 0;
-
-      const writePayload = async (data: Record<string, unknown>) => {
-        if (editing) {
-          const {error: upErr} = await supabase.from('clientes').update(data).eq('id', editing.id);
-          return upErr;
-        }
-        const {error: inErr} = await supabase.from('clientes').insert(data);
-        return inErr;
-      };
-
-      let lastErr: {code?: string; message?: string; details?: string; hint?: string} | null = null;
-      for (let attempt = 0; attempt < 14; attempt++) {
-        const dbErr = await writePayload(payload);
-        if (!dbErr) {
-          lastErr = null;
-          break;
-        }
-
-        lastErr = dbErr as {code?: string; message?: string; details?: string; hint?: string};
-        const msg = lastErr.message || '';
-        const code = lastErr.code || '';
-
-        // 1) Missing column on older Android schema (PostgREST PGRST204 or Postgres 42703)
-        if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache')) {
-          const match =
-            msg.match(/Could not find the '([^']+)' column/i) ||
-            msg.match(/column\s+(?:["']?[a-zA-Z0-9_]+["']?\.)?["']?([a-zA-Z0-9_]+)["']?/i);
-          const missingCol = match?.[1];
-
-          if (missingCol === 'documento' && !triedCpfCnpj) {
-            delete payload.documento;
-            payload.cpf_cnpj = documento.trim();
-            triedCpfCnpj = true;
-            continue;
-          }
-          if (missingCol === 'cpf_cnpj' && !triedCpfAlias) {
-            delete payload.cpf_cnpj;
-            payload.cpf = documento.trim();
-            triedCpfAlias = true;
-            continue;
-          }
-          if (missingCol === 'observacoes' && !triedObsAlias) {
-            delete payload.observacoes;
-            payload.obs = observacoes.trim();
-            triedObsAlias = true;
-            continue;
-          }
-          if (missingCol === 'obs' && !triedNotasAlias) {
-            delete payload.obs;
-            payload.notas = observacoes.trim();
-            triedNotasAlias = true;
-            continue;
-          }
-          if (missingCol === 'telefone' && !triedCelularAlias) {
-            delete payload.telefone;
-            payload.celular = telefoneTrimmed;
-            triedCelularAlias = true;
-            continue;
-          }
-          if (missingCol === 'celular' && !triedWhatsappAlias) {
-            delete payload.celular;
-            payload.whatsapp = telefoneTrimmed;
-            triedWhatsappAlias = true;
-            continue;
-          }
-          if (missingCol === 'user_id' && !triedOwnerAlias) {
-            const ownerVal = payload.user_id;
-            delete payload.user_id;
-            payload.owner_id = ownerVal;
-            currentOwnerKey = 'owner_id';
-            triedOwnerAlias = true;
-            continue;
-          }
-          if (missingCol === 'owner_id' && !triedOficinaAlias) {
-            const ownerVal = payload.owner_id;
-            delete payload.owner_id;
-            payload.oficina_id = ownerVal;
-            currentOwnerKey = 'oficina_id';
-            triedOficinaAlias = true;
-            continue;
-          }
-          if (missingCol === 'oficina_id') {
-            delete payload.oficina_id;
-            currentOwnerKey = null;
-            continue;
-          }
+      if (editing) {
+        const {error: upErr} = await supabase
+          .from('clientes')
+          .update(payload)
+          .eq('id', editing.id);
+        if (upErr) {
           if (
-            missingCol &&
-            [
-              'tipo',
-              'documento',
-              'cpf_cnpj',
-              'cpf',
-              'email',
-              'endereco',
-              'observacoes',
-              'obs',
-              'notas',
-            ].includes(missingCol)
+            ['42501', 'PGRST204', '42703', '23502', '23514'].includes(upErr.code || '') &&
+            !(upErr.message || '').toLowerCase().includes('bloqueada')
           ) {
-            delete payload[missingCol];
-            continue;
+            setNeedsSqlFix(true);
           }
+          throw upErr;
         }
-
-        // 2) NOT NULL column required by older Android table
-        if (code === '23502') {
-          const nullMatch = msg.match(/null value in column ["']?([a-zA-Z0-9_]+)["']?/i);
-          const nullCol = nullMatch?.[1];
-          if (nullCol && payload[nullCol] === undefined) {
-            if (nullCol === 'id') {
-              payload.id =
-                typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-                  ? crypto.randomUUID()
-                  : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-            } else if (nullCol === 'created_at' || nullCol === 'updated_at') {
-              payload[nullCol] = new Date().toISOString();
-            } else if (nullCol === 'ativo') {
-              payload[nullCol] = true;
-            } else if (nullCol === 'tipo') {
-              payload[nullCol] = 'PF';
-            } else {
-              payload[nullCol] = '';
-            }
-            continue;
+      } else {
+        const {error: inErr} = await supabase.from('clientes').insert(payload);
+        if (inErr) {
+          if (
+            ['42501', 'PGRST204', '42703', '23502', '23514'].includes(inErr.code || '') &&
+            !(inErr.message || '').toLowerCase().includes('bloqueada')
+          ) {
+            setNeedsSqlFix(true);
           }
+          throw inErr;
         }
-
-        // 3) Check constraint on tipo
-        if (code === '23514' && msg.toLowerCase().includes('tipo') && tipoCheckStep < 3) {
-          tipoCheckStep += 1;
-          if (tipoCheckStep === 1) {
-            payload.tipo = tipo.toLowerCase();
-          } else if (tipoCheckStep === 2) {
-            payload.tipo = tipo === 'PJ' ? 'JURIDICA' : 'FISICA';
-          } else {
-            delete payload.tipo;
-          }
-          continue;
-        }
-
-        // 4) RLS policy checking auth.uid() directly when staff saves with ownerId
-        if (
-          code === '42501' &&
-          !msg.toLowerCase().includes('bloqueada') &&
-          !triedAuthUidRls &&
-          currentOwnerKey
-        ) {
-          if (!authUserId) {
-            const {data: userData} = await supabase.auth.getUser();
-            authUserId = userData.user?.id || '';
-          }
-          triedAuthUidRls = true;
-          if (authUserId && authUserId !== payload[currentOwnerKey]) {
-            payload[currentOwnerKey] = authUserId;
-            continue;
-          }
-        }
-
-        break;
       }
 
-      if (lastErr) {
-        if (
-          ['42501', 'PGRST204', '42703', '23502', '23514'].includes(lastErr.code || '') &&
-          !(lastErr.message || '').toLowerCase().includes('bloqueada')
-        ) {
-          setNeedsSqlFix(true);
-        }
-        throw lastErr;
-      }
-
-      await onRefresh();
       setModalOpen(false);
+      await onRefresh();
     } catch (err) {
       setError(extractErrorMessage(err));
       modalCardRef.current?.scrollTo({top: 0, behavior: 'smooth'});

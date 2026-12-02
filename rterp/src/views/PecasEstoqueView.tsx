@@ -151,17 +151,17 @@ export const PecasEstoqueView: React.FC<Props> = ({
     try {
       const payload = {
         user_id: ownerId,
-        codigo_sku: sku.trim(),
-        nome: nome.trim(),
+        codigo_sku: sku.trim() || '',
+        nome: nome.trim() || '',
         categoria: categoria.trim() || 'Componentes Eletrônicos',
-        fornecedor: fornecedor.trim(),
-        localizacao: localizacao.trim(),
+        fornecedor: fornecedor.trim() || null,
+        localizacao: localizacao.trim() || null,
         quantidade: Math.max(0, parseInt(quantidade, 10) || 0),
         estoque_minimo: Math.max(0, parseInt(estoqueMinimo, 10) || 0),
         preco_custo: Math.max(0, Number(precoCusto) || 0),
         preco_venda: Math.max(0, Number(precoVenda) || 0),
-        foto_url: fotoUrl,
-        descricao_detalhada: descricaoDet.trim(),
+        foto_url: fotoUrl || '',
+        descricao_detalhada: descricaoDet.trim() || '',
       };
       if (editingPeca) {
         const {error: upErr} = await supabase.from('pecas_estoque').update(payload).eq('id', editingPeca.id);
@@ -170,8 +170,8 @@ export const PecasEstoqueView: React.FC<Props> = ({
         const {error: inErr} = await supabase.from('pecas_estoque').insert(payload);
         if (inErr) throw inErr;
       }
-      await onRefresh();
       setPecaModal(false);
+      await onRefresh();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -213,24 +213,25 @@ export const PecasEstoqueView: React.FC<Props> = ({
       const linkedOs = ordens.find((o) => o.id === pedOsId);
       const {error: inErr} = await supabase.from('pedidos_pecas').insert({
         user_id: ownerId,
+        peca_id: null,
         os_id: pedOsId || null,
         numero_os: linkedOs ? linkedOs.numero_os : null,
-        nome_peca: pedNomePeca.trim(),
-        codigo_sku: pedSku.trim(),
+        nome_peca: pedNomePeca.trim() || '',
+        codigo_sku: pedSku.trim() || '',
         quantidade: Math.max(1, parseInt(pedQtd, 10) || 1),
         motivo: pedMotivo,
         status: 'PENDENTE',
         prioridade: pedPrioridade,
-        solicitado_por: currentUserName,
-        fornecedor_sugerido: pedFornecedor.trim(),
-        observacoes: pedObs.trim(),
+        solicitado_por: currentUserName || '',
+        fornecedor_sugerido: pedFornecedor.trim() || '',
+        observacoes: pedObs.trim() || '',
       });
       if (inErr) throw inErr;
-      await onRefresh();
       setPedidoModal(false);
       setPedNomePeca('');
       setPedSku('');
       setPedObs('');
+      await onRefresh();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -256,19 +257,21 @@ export const PecasEstoqueView: React.FC<Props> = ({
     try {
       const {error: inErr} = await supabase.from('cotacoes_precos').insert({
         user_id: ownerId,
-        produto_nome: cotProduto.trim(),
-        codigo_sku: cotSku.trim(),
-        fornecedor: cotFornecedor.trim(),
+        produto_nome: cotProduto.trim() || '',
+        codigo_sku: cotSku.trim() || null,
+        fornecedor: cotFornecedor.trim() || '',
         preco_unitario: Math.max(0, Number(cotPreco) || 0),
         frete: Math.max(0, Number(cotFrete) || 0),
         prazo_entrega_dias: Math.max(0, parseInt(cotPrazo, 10) || 2),
-        observacoes: cotObs.trim(),
+        observacoes: cotObs.trim() || null,
       });
       if (inErr) throw inErr;
-      await onRefresh();
       setCotModal(false);
       setCotProduto('');
       setCotFornecedor('');
+      setCotSku('');
+      setCotObs('');
+      await onRefresh();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -344,7 +347,10 @@ export const PecasEstoqueView: React.FC<Props> = ({
         {activeTab === 'pedidos' && (
           <button
             type="button"
-            onClick={() => setPedidoModal(true)}
+            onClick={() => {
+              setError(null);
+              setPedidoModal(true);
+            }}
             disabled={isBlocked}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
           >
@@ -355,7 +361,10 @@ export const PecasEstoqueView: React.FC<Props> = ({
         {activeTab === 'cotacoes' && (
           <button
             type="button"
-            onClick={() => setCotModal(true)}
+            onClick={() => {
+              setError(null);
+              setCotModal(true);
+            }}
             disabled={isBlocked}
             className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
           >
@@ -835,6 +844,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {error && (
+              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300">
+                {error}
+              </div>
+            )}
             <form onSubmit={handleSavePedido} className="mt-4 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
@@ -956,6 +970,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {error && (
+              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300">
+                {error}
+              </div>
+            )}
             <form onSubmit={handleSaveCotacao} className="mt-4 space-y-3">
               <div>
                 <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">

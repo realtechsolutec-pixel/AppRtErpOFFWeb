@@ -95,8 +95,8 @@ export const FuncionariosView: React.FC<Props> = ({
         const {error: inErr} = await supabase.from('funcionarios').insert(payload);
         if (inErr) throw inErr;
       }
-      await onRefresh();
       setModalOpen(false);
+      await onRefresh();
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
