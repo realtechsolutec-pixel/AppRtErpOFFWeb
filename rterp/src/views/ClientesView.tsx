@@ -1,7 +1,8 @@
-import React, {useMemo, useState} from 'react';
+import React, {useMemo, useRef, useState} from 'react';
 import {
   Building2,
   ClipboardList,
+  Copy,
   History,
   Pencil,
   Plus,
@@ -16,9 +17,35 @@ import type {Cliente, OrdemServico, Venda} from '../types/database';
 import {extractErrorMessage, formatCurrency, formatDate, OS_STATUS_META} from '../lib/formatters';
 import {supabase} from '../lib/supabase';
 
+const CLIENTES_SQL_FIX = `ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'PF';
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS documento TEXT DEFAULT '';
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS telefone TEXT NOT NULL DEFAULT '';
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS email TEXT DEFAULT '';
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS endereco TEXT DEFAULT '';
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS observacoes TEXT DEFAULT '';
+ALTER TABLE public.clientes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "clientes_select_own" ON public.clientes;
+CREATE POLICY "clientes_select_own" ON public.clientes FOR SELECT USING (user_id = (SELECT public.get_workshop_owner_id()));
+DROP POLICY IF EXISTS "clientes_insert_own" ON public.clientes;
+CREATE POLICY "clientes_insert_own" ON public.clientes FOR INSERT WITH CHECK (user_id = (SELECT public.get_workshop_owner_id()));
+DROP POLICY IF EXISTS "clientes_update_own" ON public.clientes;
+CREATE POLICY "clientes_update_own" ON public.clientes FOR UPDATE USING (user_id = (SELECT public.get_workshop_owner_id())) WITH CHECK (user_id = (SELECT public.get_workshop_owner_id()));`;
+
+function readClientField(cliente: Cliente, primary: keyof Cliente, ...aliases: string[]): string {
+  const record = cliente as unknown as Record<string, unknown>;
+  const primaryVal = record[primary as string];
+  if (typeof primaryVal === 'string' && primaryVal.trim() !== '') return primaryVal;
+  for (const alias of aliases) {
+    const val = record[alias];
+    if (typeof val === 'string' && val.trim() !== '') return val;
+  }
+  return typeof primaryVal === 'string' ? primaryVal : '';
+}
+
 interface Props {
   ownerId: string;
   isBlocked: boolean;
+  clientesLoadError?: string | null;
   clientes: Cliente[];
   ordens: OrdemServico[];
   vendas: Venda[];
@@ -32,6 +59,7 @@ type HistoryTab = 'TODOS' | 'OS' | 'FINALIZADAS' | 'PDV';
 export const ClientesView: React.FC<Props> = ({
   ownerId,
   isBlocked,
+  clientesLoadError,
   clientes,
   ordens,
   vendas,
@@ -55,18 +83,24 @@ export const ClientesView: React.FC<Props> = ({
   const [observacoes, setObservacoes] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [needsSqlFix, setNeedsSqlFix] = useState(false);
+  const [copiedSql, setCopiedSql] = useState(false);
+  const modalCardRef = useRef<HTMLDivElement>(null);
 
   const clientStatsMap = useMemo(() => {
     const map = new Map<string, {osCount: number; vendasCount: number; totalGasto: number}>();
     clientes.forEach((c) => {
-      const cNameLower = c.nome.trim().toLowerCase();
+      const cNameLower = (c.nome || '').trim().toLowerCase();
       const matchingOs = ordens.filter(
-        (o) => o.cliente_id === c.id || o.cliente_nome.trim().toLowerCase() === cNameLower,
+        (o) =>
+          o.cliente_id === c.id ||
+          (cNameLower !== '' && (o.cliente_nome || '').trim().toLowerCase() === cNameLower),
       );
       const matchingVendas = vendas.filter(
         (v) =>
           v.status !== 'CANCELADA' &&
-          (v.cliente_id === c.id || v.cliente_nome.trim().toLowerCase() === cNameLower),
+          (v.cliente_id === c.id ||
+            (cNameLower !== '' && (v.cliente_nome || '').trim().toLowerCase() === cNameLower)),
       );
       const totalOs = matchingOs.reduce((sum, o) => sum + Number(o.valor_total || 0), 0);
       const totalVendas = matchingVendas.reduce((sum, v) => sum + Number(v.valor_total || 0), 0);
@@ -82,12 +116,15 @@ export const ClientesView: React.FC<Props> = ({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return clientes.filter((c) => {
-      if (tipoFilter !== 'TODOS' && c.tipo !== tipoFilter) return false;
+      const cTipo = String(c.tipo || 'PF').toUpperCase() === 'PJ' ? 'PJ' : 'PF';
+      if (tipoFilter !== 'TODOS' && cTipo !== tipoFilter) return false;
       if (!q) return true;
+      const docVal = readClientField(c, 'documento', 'cpf_cnpj', 'cpf', 'cnpj');
+      const phoneVal = readClientField(c, 'telefone', 'celular', 'whatsapp');
       return (
-        c.nome.toLowerCase().includes(q) ||
-        (c.telefone || '').toLowerCase().includes(q) ||
-        (c.documento || '').toLowerCase().includes(q) ||
+        (c.nome || '').toLowerCase().includes(q) ||
+        phoneVal.toLowerCase().includes(q) ||
+        docVal.toLowerCase().includes(q) ||
         (c.email || '').toLowerCase().includes(q)
       );
     });
@@ -103,19 +140,21 @@ export const ClientesView: React.FC<Props> = ({
     setEndereco('');
     setObservacoes('');
     setError(null);
+    setNeedsSqlFix(false);
     setModalOpen(true);
   };
 
   const openEdit = (c: Cliente) => {
     setEditing(c);
-    setNome(c.nome);
-    setTipo(c.tipo);
-    setDocumento(c.documento || '');
-    setTelefone(c.telefone || '');
+    setNome(c.nome || '');
+    setTipo(String(c.tipo || 'PF').toUpperCase() === 'PJ' ? 'PJ' : 'PF');
+    setDocumento(readClientField(c, 'documento', 'cpf_cnpj', 'cpf', 'cnpj'));
+    setTelefone(readClientField(c, 'telefone', 'celular', 'whatsapp'));
     setEmail(c.email || '');
     setEndereco(c.endereco || '');
-    setObservacoes(c.observacoes || '');
+    setObservacoes(readClientField(c, 'observacoes', 'obs'));
     setError(null);
+    setNeedsSqlFix(false);
     setModalOpen(true);
   };
 
@@ -126,59 +165,258 @@ export const ClientesView: React.FC<Props> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-
-    if (!nome.trim()) {
-      setError('Preencha o Nome / Razão Social do cliente.');
+    const nomeTrimmed = nome.trim();
+    const telefoneTrimmed = telefone.trim();
+    if (!nomeTrimmed) {
+      setError('Informe o nome ou razão social do cliente.');
+      modalCardRef.current?.scrollTo({top: 0, behavior: 'smooth'});
       return;
     }
-    if (!telefone.trim()) {
-      setError('Preencha o Telefone / WhatsApp do cliente.');
+    if (!telefoneTrimmed) {
+      setError('Informe o telefone / WhatsApp do cliente.');
+      modalCardRef.current?.scrollTo({top: 0, behavior: 'smooth'});
       return;
     }
 
     setSaving(true);
+    setError(null);
+    setNeedsSqlFix(false);
+
     try {
-      let effectiveOwnerId = ownerId?.trim();
+      let effectiveOwnerId = ownerId.trim();
+      let authUserId = '';
       if (!effectiveOwnerId) {
-        const {data: authData} = await supabase.auth.getUser();
-        effectiveOwnerId = authData.user?.id || '';
-      }
-      if (!effectiveOwnerId) {
-        throw new Error('Sessão não identificada. Saia e entre novamente na conta.');
+        const {data: userData} = await supabase.auth.getUser();
+        authUserId = userData.user?.id || '';
+        effectiveOwnerId = authUserId;
       }
 
-      const payload = {
-        user_id: effectiveOwnerId,
-        nome: nome.trim(),
-        tipo,
-        documento: documento.trim(),
-        telefone: telefone.trim(),
-        email: email.trim(),
-        endereco: endereco.trim(),
-        observacoes: observacoes.trim(),
+      if (!effectiveOwnerId) {
+        throw new Error('Sessão expirada. Faça login novamente para cadastrar clientes.');
+      }
+
+      const sampleKeys = clientes.length > 0 ? new Set(Object.keys(clientes[0])) : null;
+      const ownerField =
+        sampleKeys && !sampleKeys.has('user_id') && sampleKeys.has('owner_id')
+          ? 'owner_id'
+          : 'user_id';
+      const phoneField =
+        sampleKeys && !sampleKeys.has('telefone') && sampleKeys.has('celular')
+          ? 'celular'
+          : 'telefone';
+      const docField =
+        sampleKeys && !sampleKeys.has('documento') && sampleKeys.has('cpf_cnpj')
+          ? 'cpf_cnpj'
+          : 'documento';
+      const obsField =
+        sampleKeys && !sampleKeys.has('observacoes') && sampleKeys.has('obs')
+          ? 'obs'
+          : 'observacoes';
+
+      const payload: Record<string, unknown> = {
+        [ownerField]: effectiveOwnerId,
+        nome: nomeTrimmed,
+        [phoneField]: telefoneTrimmed,
       };
 
-      if (editing) {
-        const {error: upErr} = await supabase
-          .from('clientes')
-          .update(payload)
-          .eq('id', editing.id);
-        if (upErr) throw upErr;
-      } else {
-        const {error: inErr} = await supabase.from('clientes').insert(payload);
-        if (inErr) throw inErr;
+      if (!sampleKeys || sampleKeys.has('tipo')) payload.tipo = tipo;
+      if (!sampleKeys || sampleKeys.has(docField)) payload[docField] = documento.trim();
+      if (!sampleKeys || sampleKeys.has('email')) payload.email = email.trim();
+      if (!sampleKeys || sampleKeys.has('endereco')) payload.endereco = endereco.trim();
+      if (!sampleKeys || sampleKeys.has(obsField)) payload[obsField] = observacoes.trim();
+
+      let currentOwnerKey: string | null = ownerField;
+      let triedCpfCnpj = docField === 'cpf_cnpj';
+      let triedCpfAlias = false;
+      let triedObsAlias = obsField === 'obs';
+      let triedNotasAlias = false;
+      let triedCelularAlias = phoneField === 'celular';
+      let triedWhatsappAlias = false;
+      let triedOwnerAlias = ownerField === 'owner_id';
+      let triedOficinaAlias = false;
+      let triedAuthUidRls = false;
+      let tipoCheckStep = 0;
+
+      const writePayload = async (data: Record<string, unknown>) => {
+        if (editing) {
+          const {error: upErr} = await supabase.from('clientes').update(data).eq('id', editing.id);
+          return upErr;
+        }
+        const {error: inErr} = await supabase.from('clientes').insert(data);
+        return inErr;
+      };
+
+      let lastErr: {code?: string; message?: string; details?: string; hint?: string} | null = null;
+      for (let attempt = 0; attempt < 14; attempt++) {
+        const dbErr = await writePayload(payload);
+        if (!dbErr) {
+          lastErr = null;
+          break;
+        }
+
+        lastErr = dbErr as {code?: string; message?: string; details?: string; hint?: string};
+        const msg = lastErr.message || '';
+        const code = lastErr.code || '';
+
+        // 1) Missing column on older Android schema (PostgREST PGRST204 or Postgres 42703)
+        if (code === 'PGRST204' || code === '42703' || msg.includes('schema cache')) {
+          const match =
+            msg.match(/Could not find the '([^']+)' column/i) ||
+            msg.match(/column\s+(?:["']?[a-zA-Z0-9_]+["']?\.)?["']?([a-zA-Z0-9_]+)["']?/i);
+          const missingCol = match?.[1];
+
+          if (missingCol === 'documento' && !triedCpfCnpj) {
+            delete payload.documento;
+            payload.cpf_cnpj = documento.trim();
+            triedCpfCnpj = true;
+            continue;
+          }
+          if (missingCol === 'cpf_cnpj' && !triedCpfAlias) {
+            delete payload.cpf_cnpj;
+            payload.cpf = documento.trim();
+            triedCpfAlias = true;
+            continue;
+          }
+          if (missingCol === 'observacoes' && !triedObsAlias) {
+            delete payload.observacoes;
+            payload.obs = observacoes.trim();
+            triedObsAlias = true;
+            continue;
+          }
+          if (missingCol === 'obs' && !triedNotasAlias) {
+            delete payload.obs;
+            payload.notas = observacoes.trim();
+            triedNotasAlias = true;
+            continue;
+          }
+          if (missingCol === 'telefone' && !triedCelularAlias) {
+            delete payload.telefone;
+            payload.celular = telefoneTrimmed;
+            triedCelularAlias = true;
+            continue;
+          }
+          if (missingCol === 'celular' && !triedWhatsappAlias) {
+            delete payload.celular;
+            payload.whatsapp = telefoneTrimmed;
+            triedWhatsappAlias = true;
+            continue;
+          }
+          if (missingCol === 'user_id' && !triedOwnerAlias) {
+            const ownerVal = payload.user_id;
+            delete payload.user_id;
+            payload.owner_id = ownerVal;
+            currentOwnerKey = 'owner_id';
+            triedOwnerAlias = true;
+            continue;
+          }
+          if (missingCol === 'owner_id' && !triedOficinaAlias) {
+            const ownerVal = payload.owner_id;
+            delete payload.owner_id;
+            payload.oficina_id = ownerVal;
+            currentOwnerKey = 'oficina_id';
+            triedOficinaAlias = true;
+            continue;
+          }
+          if (missingCol === 'oficina_id') {
+            delete payload.oficina_id;
+            currentOwnerKey = null;
+            continue;
+          }
+          if (
+            missingCol &&
+            [
+              'tipo',
+              'documento',
+              'cpf_cnpj',
+              'cpf',
+              'email',
+              'endereco',
+              'observacoes',
+              'obs',
+              'notas',
+            ].includes(missingCol)
+          ) {
+            delete payload[missingCol];
+            continue;
+          }
+        }
+
+        // 2) NOT NULL column required by older Android table
+        if (code === '23502') {
+          const nullMatch = msg.match(/null value in column ["']?([a-zA-Z0-9_]+)["']?/i);
+          const nullCol = nullMatch?.[1];
+          if (nullCol && payload[nullCol] === undefined) {
+            if (nullCol === 'id') {
+              payload.id =
+                typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                  ? crypto.randomUUID()
+                  : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+            } else if (nullCol === 'created_at' || nullCol === 'updated_at') {
+              payload[nullCol] = new Date().toISOString();
+            } else if (nullCol === 'ativo') {
+              payload[nullCol] = true;
+            } else if (nullCol === 'tipo') {
+              payload[nullCol] = 'PF';
+            } else {
+              payload[nullCol] = '';
+            }
+            continue;
+          }
+        }
+
+        // 3) Check constraint on tipo
+        if (code === '23514' && msg.toLowerCase().includes('tipo') && tipoCheckStep < 3) {
+          tipoCheckStep += 1;
+          if (tipoCheckStep === 1) {
+            payload.tipo = tipo.toLowerCase();
+          } else if (tipoCheckStep === 2) {
+            payload.tipo = tipo === 'PJ' ? 'JURIDICA' : 'FISICA';
+          } else {
+            delete payload.tipo;
+          }
+          continue;
+        }
+
+        // 4) RLS policy checking auth.uid() directly when staff saves with ownerId
+        if (
+          code === '42501' &&
+          !msg.toLowerCase().includes('bloqueada') &&
+          !triedAuthUidRls &&
+          currentOwnerKey
+        ) {
+          if (!authUserId) {
+            const {data: userData} = await supabase.auth.getUser();
+            authUserId = userData.user?.id || '';
+          }
+          triedAuthUidRls = true;
+          if (authUserId && authUserId !== payload[currentOwnerKey]) {
+            payload[currentOwnerKey] = authUserId;
+            continue;
+          }
+        }
+
+        break;
+      }
+
+      if (lastErr) {
+        if (
+          ['42501', 'PGRST204', '42703', '23502', '23514'].includes(lastErr.code || '') &&
+          !(lastErr.message || '').toLowerCase().includes('bloqueada')
+        ) {
+          setNeedsSqlFix(true);
+        }
+        throw lastErr;
       }
 
       await onRefresh();
       setModalOpen(false);
     } catch (err) {
       setError(extractErrorMessage(err));
+      modalCardRef.current?.scrollTo({top: 0, behavior: 'smooth'});
     } finally {
       setSaving(false);
     }
   };
-
 
   const handleDelete = async (c: Cliente) => {
     setError(null);
@@ -205,10 +443,12 @@ export const ClientesView: React.FC<Props> = ({
       };
     }
 
-    const cNameLower = historyClient.nome.trim().toLowerCase();
+    const cNameLower = (historyClient.nome || '').trim().toLowerCase();
     const osList = ordens
       .filter(
-        (o) => o.cliente_id === historyClient.id || o.cliente_nome.trim().toLowerCase() === cNameLower,
+        (o) =>
+          o.cliente_id === historyClient.id ||
+          (cNameLower !== '' && (o.cliente_nome || '').trim().toLowerCase() === cNameLower),
       )
       .sort((a, b) => new Date(b.data_entrada).getTime() - new Date(a.data_entrada).getTime());
 
@@ -216,7 +456,8 @@ export const ClientesView: React.FC<Props> = ({
       .filter(
         (v) =>
           v.status !== 'CANCELADA' &&
-          (v.cliente_id === historyClient.id || v.cliente_nome.trim().toLowerCase() === cNameLower),
+          (v.cliente_id === historyClient.id ||
+            (cNameLower !== '' && (v.cliente_nome || '').trim().toLowerCase() === cNameLower)),
       )
       .sort((a, b) => new Date(b.data_venda).getTime() - new Date(a.data_venda).getTime());
 
@@ -294,9 +535,9 @@ export const ClientesView: React.FC<Props> = ({
         </button>
       </div>
 
-      {error && !modalOpen && (
+      {(clientesLoadError || (error && !modalOpen)) && (
         <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300">
-          {error}
+          {clientesLoadError || error}
         </div>
       )}
 
@@ -332,6 +573,9 @@ export const ClientesView: React.FC<Props> = ({
               <tbody className="divide-y divide-blue-50 dark:divide-zinc-800 text-sm">
                 {filtered.map((c) => {
                   const stats = clientStatsMap.get(c.id) || {osCount: 0, vendasCount: 0, totalGasto: 0};
+                  const displayTipo = String(c.tipo || 'PF').toUpperCase() === 'PJ' ? 'PJ' : 'PF';
+                  const displayTelefone = readClientField(c, 'telefone', 'celular', 'whatsapp') || '—';
+                  const displayDoc = readClientField(c, 'documento', 'cpf_cnpj', 'cpf', 'cnpj') || '—';
                   return (
                     <tr
                       key={c.id}
@@ -340,15 +584,15 @@ export const ClientesView: React.FC<Props> = ({
                     >
                       <td className="py-3 px-4">
                         <div className="flex items-center gap-2.5">
-                          {c.tipo === 'PJ' ? (
+                          {displayTipo === 'PJ' ? (
                             <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                           ) : (
                             <User className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
                           )}
                           <div className="min-w-0">
-                            <p className="font-medium text-zinc-900 dark:text-white truncate">{c.nome}</p>
+                            <p className="font-medium text-zinc-900 dark:text-white truncate">{c.nome || 'Sem nome'}</p>
                             <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                              {c.tipo}
+                              {displayTipo}
                               {c.email ? ` · ${c.email}` : ''}
                               {` · ${stats.osCount} OS`}
                             </p>
@@ -356,10 +600,10 @@ export const ClientesView: React.FC<Props> = ({
                         </div>
                       </td>
                       <td className="py-3 px-4 font-mono tabular-nums text-xs text-zinc-700 dark:text-zinc-300 whitespace-nowrap">
-                        {c.telefone}
+                        {displayTelefone}
                       </td>
                       <td className="py-3 px-4 font-mono tabular-nums text-xs text-zinc-500 dark:text-zinc-400 hidden sm:table-cell">
-                        {c.documento || '—'}
+                        {displayDoc}
                       </td>
                       <td className="py-3 px-4 hidden md:table-cell text-right font-mono tabular-nums text-xs font-semibold text-blue-700 dark:text-blue-400 whitespace-nowrap">
                         {formatCurrency(stats.totalGasto)}
@@ -684,7 +928,10 @@ export const ClientesView: React.FC<Props> = ({
       {/* Create/Edit Client Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl">
+          <div
+            ref={modalCardRef}
+            className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl my-auto max-h-[90vh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
               <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
                 {editing ? 'Editar Cliente' : 'Novo Cliente'}
@@ -699,13 +946,34 @@ export const ClientesView: React.FC<Props> = ({
             </div>
 
             {error && (
-              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-700 dark:text-red-300">
-                {error}
+              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-700 dark:text-red-300 space-y-2">
+                <p className="break-words">{error}</p>
+                {needsSqlFix && (
+                  <div className="space-y-2 rounded bg-white/80 dark:bg-zinc-900 p-2.5 border border-red-200 dark:border-red-800">
+                    <p className="text-[11px] font-semibold text-zinc-900 dark:text-white">
+                      Caso a tabela <code className="font-mono">clientes</code> do banco Android esteja sem alguma coluna ou política RLS, execute no SQL Editor do Supabase:
+                    </p>
+                    <pre className="text-[10px] font-mono whitespace-pre-wrap break-all text-zinc-800 dark:text-zinc-200 max-h-32 overflow-y-auto">
+                      {CLIENTES_SQL_FIX}
+                    </pre>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard?.writeText(CLIENTES_SQL_FIX);
+                        setCopiedSql(true);
+                        setTimeout(() => setCopiedSql(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 rounded bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>{copiedSql ? 'SQL Copiado!' : 'Copiar SQL de Correção'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
             <form onSubmit={handleSave} noValidate className="mt-4 space-y-3.5">
-
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
