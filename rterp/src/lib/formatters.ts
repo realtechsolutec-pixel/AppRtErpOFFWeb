@@ -42,13 +42,21 @@ export function extractErrorMessage(err: unknown): string {
   if (!err) return 'Erro inesperado ao processar solicitação.';
   if (typeof err === 'string') return err;
   const anyErr = err as {message?: string; code?: string; details?: string; hint?: string};
-  if (anyErr.code === '42501' || anyErr.message?.includes('bloqueada')) {
+  const msg = anyErr.message || '';
+  const lowerMsg = msg.toLowerCase();
+  if (lowerMsg.includes('bloqueada') || lowerMsg.includes('assinatura')) {
     return 'Esta função está bloqueada porque a assinatura da oficina está vencida. Contacte o suporte.';
   }
-  if (anyErr.message?.includes('Limite máximo de 4')) {
+  if (msg.includes('Limite máximo de 4')) {
     return 'Limite máximo de 4 acessos de funcionários por oficina atingido.';
   }
-  return anyErr.message || anyErr.details || 'Erro ao comunicar com o banco de dados.';
+  const parts = [anyErr.message, anyErr.details, anyErr.hint].filter(
+    (part): part is string => Boolean(part && part.trim()),
+  );
+  if (parts.length > 0) {
+    return anyErr.code ? `[${anyErr.code}] ${parts.join(' — ')}` : parts.join(' — ');
+  }
+  return 'Erro ao comunicar com o banco de dados.';
 }
 
 export const OS_STATUS_META: Record<
