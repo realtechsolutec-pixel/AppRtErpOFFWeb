@@ -126,11 +126,30 @@ export const ClientesView: React.FC<Props> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
     setError(null);
+
+    if (!nome.trim()) {
+      setError('Preencha o Nome / Razão Social do cliente.');
+      return;
+    }
+    if (!telefone.trim()) {
+      setError('Preencha o Telefone / WhatsApp do cliente.');
+      return;
+    }
+
+    setSaving(true);
     try {
+      let effectiveOwnerId = ownerId?.trim();
+      if (!effectiveOwnerId) {
+        const {data: authData} = await supabase.auth.getUser();
+        effectiveOwnerId = authData.user?.id || '';
+      }
+      if (!effectiveOwnerId) {
+        throw new Error('Sessão não identificada. Saia e entre novamente na conta.');
+      }
+
       const payload = {
-        user_id: ownerId,
+        user_id: effectiveOwnerId,
         nome: nome.trim(),
         tipo,
         documento: documento.trim(),
@@ -159,6 +178,7 @@ export const ClientesView: React.FC<Props> = ({
       setSaving(false);
     }
   };
+
 
   const handleDelete = async (c: Cliente) => {
     setError(null);
@@ -684,7 +704,8 @@ export const ClientesView: React.FC<Props> = ({
               </div>
             )}
 
-            <form onSubmit={handleSave} className="mt-4 space-y-3.5">
+            <form onSubmit={handleSave} noValidate className="mt-4 space-y-3.5">
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
