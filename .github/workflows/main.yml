@@ -10,12 +10,13 @@ permissions:
   pages: write
   id-token: write
 
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./rterp
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,21 +24,36 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          if [ -f "rterp/package.json" ]; then
+            cd rterp && npm install --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps
+          fi
 
-      - name: Build Web App
+      - name: Build project
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-        run: npm run build
+          VITE_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -f "rterp/package.json" ]; then
+            cd rterp && npm run build -- --base=./
+          else
+            npm run build -- --base=./
+          fi
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./rterp/dist
+          path: ${{ hashFiles('rterp/package.json') != '' && './rterp/dist' || './dist' }}
 
   deploy:
     environment:
