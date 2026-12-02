@@ -86,6 +86,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState<boolean>(true);
   const [dataLoading, setDataLoading] = useState<boolean>(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [clientesLoadError, setClientesLoadError] = useState<string | null>(null);
 
   const [config, setConfig] = useState<ConfiguracoesOficina | null>(null);
   const [assinatura, setAssinatura] = useState<AssinaturaSaas | null>(null);
@@ -209,9 +210,22 @@ export default function App() {
         supabase.from('funcionarios').select('*').order('nome', {ascending: true}),
       ]);
 
+      let finalCliData = (cliRes.data as Cliente[]) || [];
+      if (cliRes.error) {
+        const retryCli = await supabase.from('clientes').select('*');
+        if (retryCli.error) {
+          setClientesLoadError(extractErrorMessage(retryCli.error));
+        } else {
+          setClientesLoadError(null);
+          finalCliData = (retryCli.data as Cliente[]) || [];
+        }
+      } else {
+        setClientesLoadError(null);
+      }
+
       setConfig((cfgRes.data as ConfiguracoesOficina) || null);
       setAssinatura((subRes.data as AssinaturaSaas) || null);
-      setClientes((cliRes.data as Cliente[]) || []);
+      setClientes(finalCliData);
       setPecas((pecasRes.data as PecaEstoque[]) || []);
       setOrdens((osRes.data as OrdemServico[]) || []);
       setCotacoes((cotRes.data as CotacaoPreco[]) || []);
@@ -538,6 +552,7 @@ export default function App() {
                 <ClientesView
                   ownerId={ownerId}
                   isBlocked={isBlocked}
+                  clientesLoadError={clientesLoadError}
                   clientes={clientes}
                   ordens={ordens}
                   vendas={vendas}
