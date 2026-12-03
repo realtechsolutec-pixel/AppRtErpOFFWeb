@@ -27,23 +27,13 @@ jobs:
           node-version: '20'
 
       - name: Install dependencies
-        run: |
-          if [ -f "rterp/package.json" ]; then
-            cd rterp && npm install --legacy-peer-deps
-          else
-            npm install --legacy-peer-deps
-          fi
+        run: npm install --legacy-peer-deps
 
       - name: Build project
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-        run: |
-          if [ -f "rterp/package.json" ]; then
-            cd rterp && npm run build -- --base=./
-          else
-            npm run build -- --base=./
-          fi
+        run: npm run build -- --base=./
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -51,7 +41,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ${{ hashFiles('rterp/package.json') != '' && './rterp/dist' || './dist' }}
+          path: './dist'
 
   deploy:
     environment:
