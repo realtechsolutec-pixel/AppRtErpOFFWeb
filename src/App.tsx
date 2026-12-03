@@ -37,6 +37,7 @@ import {AuthScreen} from './components/AuthScreen';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAControls';
 import {SaaSBlockedBanner} from './components/SaaSBlockedBanner';
 import {PrintReceiptModal} from './components/PrintReceiptModal';
+import type {OsDocumentKind} from './lib/pdfShare';
 import {DashboardView} from './views/DashboardView';
 import {ClientesView} from './views/ClientesView';
 import {OrdensServicoView} from './views/OrdensServicoView';
@@ -103,7 +104,9 @@ export default function App() {
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
 
   const [printOs, setPrintOs] = useState<OrdemServico | null>(null);
+  const [printOsKind, setPrintOsKind] = useState<OsDocumentKind>('os');
   const [printVenda, setPrintVenda] = useState<Venda | null>(null);
+  const [printTransacao, setPrintTransacao] = useState<TransacaoFinanceira | null>(null);
 
   useEffect(() => {
     if (darkMode) {
@@ -620,10 +623,15 @@ export default function App() {
                   ownerId={ownerId}
                   isBlocked={isBlocked}
                   clientesLoadError={clientesLoadError}
+                  config={config}
                   clientes={clientes}
                   ordens={ordens}
                   vendas={vendas}
-                  onPrintOs={(os) => setPrintOs(os)}
+                  pecas={pecas}
+                  onPrintOs={(os, kind = 'os') => {
+                    setPrintOsKind(kind);
+                    setPrintOs(os);
+                  }}
                   onPrintVenda={(v) => setPrintVenda(v)}
                   onRefresh={loadWorkshopData}
                 />
@@ -639,7 +647,12 @@ export default function App() {
                   ordens={ordens}
                   clientes={clientes}
                   funcionarios={funcionarios}
-                  onPrintOs={(os) => setPrintOs(os)}
+                  servicos={servicos}
+                  pecas={pecas}
+                  onPrintOs={(os, kind = 'os') => {
+                    setPrintOsKind(kind);
+                    setPrintOs(os);
+                  }}
                   onRefresh={loadWorkshopData}
                 />
               )}
@@ -661,6 +674,7 @@ export default function App() {
                 <PdvVendasView
                   isBlocked={isBlocked}
                   currentUserName={currentUserName}
+                  config={config}
                   pecas={pecas}
                   clientes={clientes}
                   funcionarios={funcionarios}
@@ -686,7 +700,10 @@ export default function App() {
                 <FinanceiroView
                   ownerId={ownerId}
                   isBlocked={isBlocked}
+                  config={config}
                   transacoes={transacoes}
+                  ordens={ordens}
+                  onPrintTransacao={(t) => setPrintTransacao(t)}
                   onRefresh={loadWorkshopData}
                 />
               )}
@@ -754,14 +771,24 @@ export default function App() {
         })}
       </nav>
 
-      {(printOs || printVenda) && (
+      {(printOs || printVenda || printTransacao) && (
         <PrintReceiptModal
           config={config}
           os={printOs}
           venda={printVenda}
+          transacao={printTransacao}
+          pecas={pecas}
+          linkedOs={
+            printTransacao?.os_id
+              ? ordens.find((o) => o.id === printTransacao.os_id) || null
+              : null
+          }
+          initialOsKind={printOsKind}
           onClose={() => {
             setPrintOs(null);
             setPrintVenda(null);
+            setPrintTransacao(null);
+            setPrintOsKind('os');
           }}
         />
       )}

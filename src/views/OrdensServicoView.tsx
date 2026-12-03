@@ -3,12 +3,15 @@ import {
   CheckCircle2,
   Columns3,
   Copy,
+  ExternalLink,
+  FileText,
   ImagePlus,
   List,
   Pencil,
   Plus,
   Printer,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -19,16 +22,26 @@ import type {
   OrdemServico,
   OsPrioridade,
   OsStatus,
+  PecaEstoque,
+  ServicoCatalogo,
   TipoAtendimento,
 } from '../types/database';
 import {
   extractErrorMessage,
   formatCurrency,
   formatDate,
+  formatMetersNumber,
+  isProductByMeter,
   OS_PRIORIDADE_META,
   OS_STATUS_META,
   todayIsoDate,
 } from '../lib/formatters';
+import {
+  buildOsPdf,
+  sharePdfViaWhatsApp,
+  type OsDocumentKind,
+  type WhatsAppShareResult,
+} from '../lib/pdfShare';
 import {supabase, uploadImageAsWebP} from '../lib/supabase';
 
 interface Props {
@@ -40,7 +53,9 @@ interface Props {
   ordens: OrdemServico[];
   clientes: Cliente[];
   funcionarios: Funcionario[];
-  onPrintOs: (os: OrdemServico) => void;
+  servicos: ServicoCatalogo[];
+  pecas?: PecaEstoque[];
+  onPrintOs: (os: OrdemServico, kind?: OsDocumentKind) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -66,6 +81,8 @@ export const OrdensServicoView: React.FC<Props> = ({
   ordens,
   clientes,
   funcionarios,
+  servicos,
+  pecas = [],
   onPrintOs,
   onRefresh,
 }) => {
@@ -78,9 +95,14 @@ export const OrdensServicoView: React.FC<Props> = ({
   const [editing, setEditing] = useState<OrdemServico | null>(null);
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [sharingId, setSharingId] = useState<string | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<WhatsAppShareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsStatusSqlUpdate, setNeedsStatusSqlUpdate] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [modoServico, setModoServico] = useState<'equipamento' | 'servico'>('equipamento');
+  const [selectedMaterialId, setSelectedMaterialId] = useState('');
+  const [selectedMaterialQty, setSelectedMaterialQty] = useState('1');
 
   // Form states
   const [clienteId, setClienteId] = useState('');
@@ -172,6 +194,9 @@ export const OrdensServicoView: React.FC<Props> = ({
     setLojaCompra('');
     setOsFabricante('');
     setLancarFinanceiro(false);
+    setModoServico('equipamento');
+    setSelectedMaterialId('');
+    setSelectedMaterialQty('1');
     setError(null);
     setModalOpen(true);
   };
@@ -208,8 +233,69 @@ export const OrdensServicoView: React.FC<Props> = ({
     setLojaCompra(os.loja_revendedora || '');
     setOsFabricante(os.numero_os_fabricante || '');
     setLancarFinanceiro(false);
+    setSelectedMaterialId('');
+    setSelectedMaterialQty('1');
+    setModoServico(
+      (os.equipamento || '').toLowerCase().includes('serviço') ||
+        (os.equipamento || '').toLowerCase().includes('servico') ||
+        (os.equipamento || '').toLowerCase().includes('instalação') ||
+        (os.equipamento || '').toLowerCase().includes('instalacao')
+        ? 'servico'
+        : 'equipamento',
+    );
     setError(null);
     setModalOpen(true);
+  };
+
+  const handleAddMaterialToOs = () => {
+    const item = pecas.find((p) => p.id === selectedMaterialId);
+    if (!item) return;
+    const rawQty = Number(selectedMaterialQty.replace(',', '.'));
+    if (!Number.isFinite(rawQty) || rawQty <= 0) return;
+    const byMeter = isProductByMeter(item);
+    const qty = byMeter ? Math.round(rawQty * 100) / 100 : Math.max(1, Math.round(rawQty));
+    const unitLabel = byMeter ? `${formatMetersNumber(qty)} m` : `${qty} un.`;
+    const lineText = `${unitLabel} × ${item.nome}`;
+    setPecasUtilizadas((prev) => (prev.trim() ? `${prev.trim()}, ${lineText}` : lineText));
+    const addedValue = Math.round(Number(item.preco_venda || 0) * qty * 100) / 100;
+    setValorPecas((prev) => String(Math.round(((Number(prev) || 0) + addedValue) * 100) / 100));
+    setSelectedMaterialId('');
+    setSelectedMaterialQty('1');
+  };
+
+  const handleSelectCatalogService = (serviceId: string) => {
+    const svc = servicos.find((s) => s.id === serviceId);
+    if (!svc) return;
+    setModoServico('servico');
+    setEquipamento(svc.nome);
+    if (svc.categoria) setCategoriaEquip(svc.categoria);
+    setValorMaoObra(String(svc.valor_padrao ?? 0));
+    setGarantiaDias(String(svc.garantia_dias ?? 90));
+    if (!defeitoRelatado.trim()) {
+      setDefeitoRelatado(svc.descricao?.trim() || `Prestação de serviço: ${svc.nome}`);
+    }
+  };
+
+  const handleShareOsPdf = async (os: OrdemServico, kind: OsDocumentKind = 'os') => {
+    setSharingId(os.id);
+    setError(null);
+    setShareFeedback(null);
+    try {
+      const {doc, fileName, message} = await buildOsPdf(os, config, kind);
+      const result = await sharePdfViaWhatsApp({
+        doc,
+        fileName,
+        phone: os.cliente_telefone,
+        message,
+      });
+      if (result.method !== 'cancelled') {
+        setShareFeedback(result);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSharingId(null);
+    }
   };
 
   const handleClienteSelect = (id: string) => {
@@ -579,6 +665,30 @@ export const OrdensServicoView: React.FC<Props> = ({
         </div>
       )}
 
+      {shareFeedback && !modalOpen && (
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              {shareFeedback.method === 'native_share'
+                ? `PDF "${shareFeedback.fileName}" compartilhado via WhatsApp!`
+                : `PDF "${shareFeedback.fileName}" baixado! Anexe o PDF na conversa do WhatsApp.`}
+            </span>
+          </div>
+          {shareFeedback.method === 'download_and_link' && (
+            <a
+              href={shareFeedback.whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap"
+            >
+              <span>Abrir WhatsApp</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      )}
+
       {/* List or Kanban */}
       {viewMode === 'list' ? (
         <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
@@ -603,7 +713,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                 <thead>
                   <tr className="border-b border-blue-100 dark:border-zinc-800 bg-blue-50/80 dark:bg-blue-950/30 text-xs font-semibold text-blue-950 dark:text-blue-100">
                     <th className="py-3 px-4">OS</th>
-                    <th className="py-3 px-4">Cliente & Equipamento</th>
+                    <th className="py-3 px-4">Cliente & Equipamento / Serviço</th>
                     <th className="py-3 px-4 hidden md:table-cell">Técnico</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Total</th>
@@ -670,9 +780,31 @@ export const OrdensServicoView: React.FC<Props> = ({
                         )}
                         <button
                           type="button"
-                          onClick={() => onPrintOs(os)}
-                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                          title="Imprimir A4 ou 80mm"
+                          disabled={sharingId === os.id}
+                          onClick={() =>
+                            handleShareOsPdf(
+                              os,
+                              os.status === 'FINALIZADO' || os.status === 'ENTREGUE' ? 'nota_servico' : 'os',
+                            )
+                          }
+                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 cursor-pointer"
+                          title="Enviar PDF da OS / Nota de Serviço via WhatsApp"
+                        >
+                          <Share2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onPrintOs(os, 'nota_servico')}
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer ml-1"
+                          title="Nota de Serviço (PDF / Impressão)"
+                        >
+                          <FileText className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onPrintOs(os, 'os')}
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer ml-1"
+                          title="Imprimir OS A4 ou 80mm"
                         >
                           <Printer className="w-4 h-4" />
                         </button>
@@ -748,17 +880,34 @@ export const OrdensServicoView: React.FC<Props> = ({
                         <span className="text-xs font-mono tabular-nums font-semibold text-zinc-900 dark:text-white">
                           {formatCurrency(os.valor_total)}
                         </span>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onPrintOs(os);
-                          }}
-                          className="p-1 rounded text-zinc-500 hover:text-blue-600 cursor-pointer"
-                          title="Imprimir OS"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={sharingId === os.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleShareOsPdf(
+                                os,
+                                os.status === 'FINALIZADO' || os.status === 'ENTREGUE' ? 'nota_servico' : 'os',
+                              );
+                            }}
+                            className="p-1 rounded text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                            title="Enviar PDF via WhatsApp"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onPrintOs(os, 'os');
+                            }}
+                            className="p-1 rounded text-zinc-500 hover:text-blue-600 cursor-pointer"
+                            title="Imprimir OS / Nota"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -939,58 +1088,111 @@ export const OrdensServicoView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Equipamento */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Equipamento *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={equipamento}
-                    onChange={(e) => setEquipamento(e.target.value)}
-                    placeholder="Ex: DVR 8 Canais / Smart TV 50"
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                  />
+              {/* Equipamento / Serviço & Prestação de Serviço */}
+              <div className="rounded-xl border border-blue-200/70 dark:border-zinc-800 bg-blue-50/40 dark:bg-zinc-950/50 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 p-1 rounded-lg bg-white dark:bg-zinc-900 border border-blue-200/80 dark:border-zinc-700">
+                    <button
+                      type="button"
+                      onClick={() => setModoServico('equipamento')}
+                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        modoServico === 'equipamento'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-zinc-600 dark:text-zinc-300 hover:text-blue-700'
+                      }`}
+                    >
+                      Equipamento / Reparo
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setModoServico('servico')}
+                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        modoServico === 'servico'
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-zinc-600 dark:text-zinc-300 hover:text-blue-700'
+                      }`}
+                    >
+                      Prestação de Serviço
+                    </button>
+                  </div>
+
+                  {servicos.length > 0 && (
+                    <select
+                      defaultValue=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          handleSelectCatalogService(e.target.value);
+                          e.target.value = '';
+                        }
+                      }}
+                      className="rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-700 dark:text-zinc-200"
+                    >
+                      <option value="">Puxar serviço do catálogo...</option>
+                      {servicos.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.nome} ({formatCurrency(s.valor_padrao)})
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Categoria
-                  </label>
-                  <select
-                    value={categoriaEquip}
-                    onChange={(e) => setCategoriaEquip(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                  >
-                    {categories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Marca / Modelo
-                  </label>
-                  <input
-                    type="text"
-                    value={marcaModelo}
-                    onChange={(e) => setMarcaModelo(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Número de Série
-                  </label>
-                  <input
-                    type="text"
-                    value={numeroSerie}
-                    onChange={(e) => setNumeroSerie(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                  />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Equipamento / Serviço *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={equipamento}
+                      onChange={(e) => setEquipamento(e.target.value)}
+                      placeholder={
+                        modoServico === 'servico'
+                          ? 'Ex: Instalação de Câmera / Prestação de Serviço / Manutenção'
+                          : 'Ex: DVR 8 Canais / Smart TV 50 / Serviço Técnico'
+                      }
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Categoria
+                    </label>
+                    <select
+                      value={categoriaEquip}
+                      onChange={(e) => setCategoriaEquip(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    >
+                      {categories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Marca / Modelo (opcional em serviço)
+                    </label>
+                    <input
+                      type="text"
+                      value={marcaModelo}
+                      onChange={(e) => setMarcaModelo(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Número de Série (opcional em serviço)
+                    </label>
+                    <input
+                      type="text"
+                      value={numeroSerie}
+                      onChange={(e) => setNumeroSerie(e.target.value)}
+                      className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1062,13 +1264,14 @@ export const OrdensServicoView: React.FC<Props> = ({
 
               <div>
                 <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                  Defeito Relatado pelo Cliente *
+                  Defeito Relatado pelo Cliente / Serviço (Defeito / Serviço) *
                 </label>
                 <textarea
                   rows={2}
                   required
                   value={defeitoRelatado}
                   onChange={(e) => setDefeitoRelatado(e.target.value)}
+                  placeholder="Descreva o defeito apresentado ou o serviço solicitado pelo cliente..."
                   className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                 />
               </div>
@@ -1076,7 +1279,7 @@ export const OrdensServicoView: React.FC<Props> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Diagnóstico Técnico / Laudo
+                    Diagnóstico Técnico / Laudo do Serviço
                   </label>
                   <textarea
                     rows={2}
@@ -1087,11 +1290,50 @@ export const OrdensServicoView: React.FC<Props> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Peças Utilizadas & Acessórios Entregues
+                    Material Usado / Peças & Acessórios Entregues
                   </label>
+                  {pecas.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                      <select
+                        value={selectedMaterialId}
+                        onChange={(e) => setSelectedMaterialId(e.target.value)}
+                        className="flex-1 min-w-[140px] rounded-lg border border-blue-200 dark:border-zinc-700 bg-blue-50/40 dark:bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-white"
+                      >
+                        <option value="">Puxar material / metro do estoque...</option>
+                        {pecas.map((p) => {
+                          const byMeter = isProductByMeter(p);
+                          return (
+                            <option key={p.id} value={p.id}>
+                              {p.nome} ({formatCurrency(p.preco_venda)}
+                              {byMeter ? '/m' : ' un'})
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <input
+                        type="number"
+                        min="0.1"
+                        step="0.5"
+                        value={selectedMaterialQty}
+                        onChange={(e) => setSelectedMaterialQty(e.target.value)}
+                        placeholder={
+                          isProductByMeter(pecas.find((p) => p.id === selectedMaterialId)) ? 'Metros' : 'Qtd'
+                        }
+                        className="w-16 font-mono rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2 py-1.5 text-xs text-zinc-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={!selectedMaterialId}
+                        onClick={handleAddMaterialToOs}
+                        className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+                      >
+                        + Adicionar
+                      </button>
+                    </div>
+                  )}
                   <input
                     type="text"
-                    placeholder="Peças aplicadas"
+                    placeholder="Material usado / peças aplicadas (ex: 30 m × Fio Aço Inox, conectores...)"
                     value={pecasUtilizadas}
                     onChange={(e) => setPecasUtilizadas(e.target.value)}
                     className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white mb-2"
@@ -1163,7 +1405,7 @@ export const OrdensServicoView: React.FC<Props> = ({
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-zinc-200 dark:border-zinc-800">
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Mão de Obra (R$)
+                    Mão de Obra / Serviço (R$)
                   </label>
                   <input
                     type="number"
@@ -1176,7 +1418,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Peças (R$)
+                    Material Usado / Peças (R$)
                   </label>
                   <input
                     type="number"

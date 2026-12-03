@@ -1,20 +1,37 @@
 import React, {useMemo, useRef, useState} from 'react';
 import {
   Building2,
+  CheckCircle2,
   ClipboardList,
   Copy,
+  ExternalLink,
   History,
   Pencil,
   Plus,
   Printer,
   Search,
+  Share2,
   ShoppingBag,
   Trash2,
   User,
   X,
 } from 'lucide-react';
-import type {Cliente, OrdemServico, Venda} from '../types/database';
-import {extractErrorMessage, formatCurrency, formatDate, OS_STATUS_META} from '../lib/formatters';
+import type {Cliente, ConfiguracoesOficina, OrdemServico, PecaEstoque, Venda} from '../types/database';
+import {
+  extractErrorMessage,
+  formatCurrency,
+  formatDate,
+  formatMetersNumber,
+  isProductByMeter,
+  OS_STATUS_META,
+} from '../lib/formatters';
+import {
+  buildOsPdf,
+  buildVendaPdf,
+  sharePdfViaWhatsApp,
+  type OsDocumentKind,
+  type WhatsAppShareResult,
+} from '../lib/pdfShare';
 import {supabase} from '../lib/supabase';
 
 const CLIENTES_SQL_FIX = `ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'PF';
@@ -46,10 +63,12 @@ interface Props {
   ownerId: string;
   isBlocked: boolean;
   clientesLoadError?: string | null;
+  config: ConfiguracoesOficina | null;
   clientes: Cliente[];
   ordens: OrdemServico[];
   vendas: Venda[];
-  onPrintOs: (os: OrdemServico) => void;
+  pecas?: PecaEstoque[];
+  onPrintOs: (os: OrdemServico, kind?: OsDocumentKind) => void;
   onPrintVenda: (venda: Venda) => void;
   onRefresh: () => Promise<void>;
 }
@@ -60,9 +79,11 @@ export const ClientesView: React.FC<Props> = ({
   ownerId,
   isBlocked,
   clientesLoadError,
+  config,
   clientes,
   ordens,
   vendas,
+  pecas = [],
   onPrintOs,
   onPrintVenda,
   onRefresh,
@@ -82,10 +103,56 @@ export const ClientesView: React.FC<Props> = ({
   const [endereco, setEndereco] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [sharingDocId, setSharingDocId] = useState<string | null>(null);
+  const [historyShareFeedback, setHistoryShareFeedback] = useState<WhatsAppShareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsSqlFix, setNeedsSqlFix] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
   const modalCardRef = useRef<HTMLDivElement>(null);
+
+  const handleShareHistoryOs = async (os: OrdemServico) => {
+    setSharingDocId(os.id);
+    setHistoryShareFeedback(null);
+    try {
+      const kind: OsDocumentKind =
+        os.status === 'FINALIZADO' || os.status === 'ENTREGUE' ? 'nota_servico' : 'os';
+      const {doc, fileName, message} = await buildOsPdf(os, config, kind);
+      const result = await sharePdfViaWhatsApp({
+        doc,
+        fileName,
+        phone: os.cliente_telefone || historyClient?.telefone,
+        message,
+      });
+      if (result.method !== 'cancelled') {
+        setHistoryShareFeedback(result);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSharingDocId(null);
+    }
+  };
+
+  const handleShareHistoryVenda = async (venda: Venda) => {
+    setSharingDocId(venda.id);
+    setHistoryShareFeedback(null);
+    try {
+      const {doc, fileName, message} = await buildVendaPdf(venda, config, pecas);
+      const result = await sharePdfViaWhatsApp({
+        doc,
+        fileName,
+        phone: venda.cliente_telefone || historyClient?.telefone,
+        message,
+      });
+      if (result.method !== 'cancelled') {
+        setHistoryShareFeedback(result);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSharingDocId(null);
+    }
+  };
 
   const clientStatsMap = useMemo(() => {
     const map = new Map<string, {osCount: number; vendasCount: number; totalGasto: number}>();
@@ -161,6 +228,7 @@ export const ClientesView: React.FC<Props> = ({
   const openHistory = (c: Cliente) => {
     setHistoryClient(c);
     setHistoryTab('TODOS');
+    setHistoryShareFeedback(null);
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -583,6 +651,30 @@ export const ClientesView: React.FC<Props> = ({
                 ))}
               </div>
 
+              {historyShareFeedback && (
+                <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      {historyShareFeedback.method === 'native_share'
+                        ? `PDF "${historyShareFeedback.fileName}" compartilhado via WhatsApp!`
+                        : `PDF "${historyShareFeedback.fileName}" baixado! Anexe o arquivo no WhatsApp.`}
+                    </span>
+                  </div>
+                  {historyShareFeedback.method === 'download_and_link' && (
+                    <a
+                      href={historyShareFeedback.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap"
+                    >
+                      <span>Abrir WhatsApp</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  )}
+                </div>
+              )}
+
               {/* History List */}
               {displayedOrders.length === 0 && displayedVendas.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-blue-200 dark:border-zinc-800 p-8 text-center text-sm text-zinc-500 dark:text-zinc-400">
@@ -635,20 +727,38 @@ export const ClientesView: React.FC<Props> = ({
                                 <p className="text-base font-display font-bold font-mono tabular-nums text-zinc-950 dark:text-white">
                                   {formatCurrency(os.valor_total)}
                                 </p>
-                                <button
-                                  type="button"
-                                  onClick={() => onPrintOs(os)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
-                                >
-                                  <Printer className="w-3 h-3" />
-                                  <span>Comprovante</span>
-                                </button>
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={sharingDocId === os.id}
+                                    onClick={() => handleShareHistoryOs(os)}
+                                    className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                                  >
+                                    <Share2 className="w-3 h-3" />
+                                    <span>WhatsApp PDF</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onPrintOs(
+                                        os,
+                                        os.status === 'FINALIZADO' || os.status === 'ENTREGUE'
+                                          ? 'nota_servico'
+                                          : 'os',
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
+                                  >
+                                    <Printer className="w-3 h-3" />
+                                    <span>Comprovante</span>
+                                  </button>
+                                </div>
                               </div>
                             </div>
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-zinc-700 dark:text-zinc-300 bg-blue-50/40 dark:bg-zinc-900/80 rounded-lg p-3">
                               <div>
-                                <span className="font-semibold text-zinc-900 dark:text-white">Defeito Relatado: </span>
+                                <span className="font-semibold text-zinc-900 dark:text-white">Defeito / Serviço: </span>
                                 <span>{os.defeito_relatado || '—'}</span>
                               </div>
                               <div>
@@ -657,15 +767,15 @@ export const ClientesView: React.FC<Props> = ({
                               </div>
                               {os.pecas_utilizadas && (
                                 <div className="sm:col-span-2">
-                                  <span className="font-semibold text-zinc-900 dark:text-white">Peças Utilizadas: </span>
+                                  <span className="font-semibold text-zinc-900 dark:text-white">Material Usado / Peças: </span>
                                   <span>{os.pecas_utilizadas}</span>
                                 </div>
                               )}
                             </div>
 
                             <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blue-100/80 dark:border-zinc-800 text-xs font-mono tabular-nums text-zinc-600 dark:text-zinc-400">
-                              <span>Mão de obra: {formatCurrency(os.valor_mao_obra)}</span>
-                              <span>Peças: {formatCurrency(os.valor_pecas)}</span>
+                              <span>Mão de obra / Serviço: {formatCurrency(os.valor_mao_obra)}</span>
+                              <span>Material / Peças: {formatCurrency(os.valor_pecas)}</span>
                               <span>Desconto: {formatCurrency(os.desconto)}</span>
                               <span className="font-semibold text-zinc-950 dark:text-white">
                                 Total: {formatCurrency(os.valor_total)}
@@ -704,27 +814,47 @@ export const ClientesView: React.FC<Props> = ({
                               <p className="text-base font-display font-bold font-mono tabular-nums text-zinc-950 dark:text-white">
                                 {formatCurrency(v.valor_total)}
                               </p>
-                              <button
-                                type="button"
-                                onClick={() => onPrintVenda(v)}
-                                className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
-                              >
-                                <Printer className="w-3 h-3" />
-                                <span>Cupom</span>
-                              </button>
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={sharingDocId === v.id}
+                                  onClick={() => handleShareHistoryVenda(v)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-2.5 py-1 text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                                >
+                                  <Share2 className="w-3 h-3" />
+                                  <span>WhatsApp PDF</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onPrintVenda(v)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 px-2.5 py-1 text-[11px] font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white transition-colors cursor-pointer"
+                                >
+                                  <Printer className="w-3 h-3" />
+                                  <span>Cupom</span>
+                                </button>
+                              </div>
                             </div>
                           </div>
 
                           {Array.isArray(v.itens) && v.itens.length > 0 && (
                             <div className="text-xs text-zinc-600 dark:text-zinc-300 bg-blue-50/40 dark:bg-zinc-900/80 rounded-lg p-2.5 space-y-1">
-                              {v.itens.map((item, idx) => (
-                                <div key={idx} className="flex items-center justify-between gap-2 font-mono tabular-nums">
-                                  <span className="truncate font-sans">
-                                    {item.quantidade}x {item.nome}
-                                  </span>
-                                  <span>{formatCurrency(item.subtotal)}</span>
-                                </div>
-                              ))}
+                              {v.itens.map((item, idx) => {
+                                const stockItem = item.peca_id ? pecas.find((p) => p.id === item.peca_id) : undefined;
+                                const hasInlineMeters = /\(\s*[\d,.]+\s*m\s*[×x]/i.test(item.nome);
+                                const byMeter = isProductByMeter(stockItem) || hasInlineMeters;
+                                return (
+                                  <div key={idx} className="flex items-center justify-between gap-2 font-mono tabular-nums">
+                                    <span className="truncate font-sans">
+                                      {hasInlineMeters
+                                        ? item.nome
+                                        : byMeter
+                                          ? `${formatMetersNumber(item.quantidade)} m — ${item.nome}`
+                                          : `${item.quantidade}x ${item.nome}`}
+                                    </span>
+                                    <span>{formatCurrency(item.subtotal)}</span>
+                                  </div>
+                                );
+                              })}
                             </div>
                           )}
                         </div>

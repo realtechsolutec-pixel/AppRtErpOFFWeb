@@ -196,3 +196,38 @@ export function buildPixPayload(params: {
 
   return `${withoutCrc}${crc.toString(16).toUpperCase().padStart(4, '0')}`;
 }
+
+export const METER_SALE_MARKER = '[VENDA:METRO]';
+
+export function isProductByMeter(
+  item?: {descricao_detalhada?: string | null; nome?: string | null} | null,
+): boolean {
+  if (!item) return false;
+  const desc = item.descricao_detalhada || '';
+  return desc.includes(METER_SALE_MARKER) || desc.includes('[POR METRO]');
+}
+
+export function stripMeterMarker(desc?: string | null): string {
+  if (!desc) return '';
+  return desc
+    .replace(/\[VENDA:METRO\]/g, '')
+    .replace(/\[POR METRO\]/g, '')
+    .trim();
+}
+
+export function applyMeterMarker(desc: string, byMeter: boolean): string {
+  const clean = stripMeterMarker(desc);
+  if (!byMeter) return clean;
+  return clean ? `${clean}\n${METER_SALE_MARKER}` : METER_SALE_MARKER;
+}
+
+export function formatMetersNumber(qty: number): string {
+  if (!Number.isFinite(qty)) return '0';
+  if (Number.isInteger(qty)) return String(qty);
+  return qty.toFixed(2).replace(/\.?0+$/, '').replace('.', ',');
+}
+
+export function formatQuantityWithUnit(qty: number, byMeter: boolean): string {
+  return byMeter ? `${formatMetersNumber(qty)} m` : `${qty} un.`;
+}
+

@@ -14,7 +14,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import type {CatalogoPublicoResponse} from '../types/database';
-import {buildPixPayload, extractErrorMessage, formatCurrency} from '../lib/formatters';
+import {
+  buildPixPayload,
+  extractErrorMessage,
+  formatCurrency,
+  isProductByMeter,
+  stripMeterMarker,
+} from '../lib/formatters';
 import {sanitizeExternalUrl, supabase} from '../lib/supabase';
 
 interface Props {
@@ -28,6 +34,7 @@ interface CartItem {
   preco_venda: number;
   quantidade: number;
   max: number;
+  porMetro: boolean;
 }
 
 export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => {
@@ -110,6 +117,7 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
   }, [data, search]);
 
   const addToCart = (p: CatalogoPublicoResponse['produtos'][number]) => {
+    const byMeter = isProductByMeter(p);
     setOrderResult(null);
     setCart((prev) => {
       const existing = prev.find((i) => i.peca_id === p.id);
@@ -125,6 +133,7 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
           preco_venda: Number(p.preco_venda),
           quantidade: 1,
           max: p.quantidade,
+          porMetro: byMeter,
         },
       ];
     });
@@ -232,49 +241,57 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {filteredProducts.map((p) => (
-                  <div
-                    key={p.id}
-                    className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden flex flex-col justify-between shadow-[0_1px_2px_rgba(37,99,235,0.06)]"
-                  >
-                    <div>
-                      {p.foto_url ? (
-                        <img
-                          src={p.foto_url}
-                          alt={p.nome}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-40 object-cover bg-blue-50"
-                        />
-                      ) : (
-                        <div className="w-full h-32 bg-blue-50/70 dark:bg-zinc-800 flex items-center justify-center text-blue-400">
-                          <Package className="w-8 h-8" />
-                        </div>
-                      )}
-                      <div className="p-4 space-y-1">
-                        <p className="text-xs font-medium text-blue-700 dark:text-blue-400">{p.categoria}</p>
-                        <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">{p.nome}</h3>
-                        {p.descricao_detalhada && (
-                          <p className="text-xs text-zinc-600 dark:text-zinc-400 line-clamp-2">
-                            {p.descricao_detalhada}
-                          </p>
+                {filteredProducts.map((p) => {
+                  const byMeter = isProductByMeter(p);
+                  const cleanDesc = stripMeterMarker(p.descricao_detalhada);
+                  return (
+                    <div
+                      key={p.id}
+                      className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden flex flex-col justify-between shadow-[0_1px_2px_rgba(37,99,235,0.06)]"
+                    >
+                      <div>
+                        {p.foto_url ? (
+                          <img
+                            src={p.foto_url}
+                            alt={p.nome}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-40 object-cover bg-blue-50"
+                          />
+                        ) : (
+                          <div className="w-full h-32 bg-blue-50/70 dark:bg-zinc-800 flex items-center justify-center text-blue-400">
+                            <Package className="w-8 h-8" />
+                          </div>
                         )}
+                        <div className="p-4 space-y-1">
+                          <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+                            {p.categoria}
+                            {byMeter ? ' · Venda por metro (m)' : ''}
+                          </p>
+                          <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">{p.nome}</h3>
+                          {cleanDesc && (
+                            <p className="text-xs text-zinc-600 dark:text-zinc-400 line-clamp-2">
+                              {cleanDesc}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                      <div className="px-4 pb-4 flex items-center justify-between gap-2">
+                        <span className="font-mono tabular-nums font-bold text-base text-zinc-950 dark:text-white whitespace-nowrap">
+                          {formatCurrency(p.preco_venda)}
+                          {byMeter ? ' / m' : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => addToCart(p)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Adicionar</span>
+                        </button>
                       </div>
                     </div>
-                    <div className="px-4 pb-4 flex items-center justify-between gap-2">
-                      <span className="font-mono tabular-nums font-bold text-base text-zinc-950 dark:text-white">
-                        {formatCurrency(p.preco_venda)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => addToCart(p)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Adicionar</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -308,7 +325,10 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
                       <div key={item.peca_id} className="py-2 flex items-center justify-between gap-2 text-xs">
                         <div className="min-w-0">
                           <p className="font-medium text-zinc-900 dark:text-white truncate">{item.nome}</p>
-                          <p className="font-mono text-zinc-500">{formatCurrency(item.preco_venda)}</p>
+                          <p className="font-mono text-zinc-500">
+                            {formatCurrency(item.preco_venda)}
+                            {item.porMetro ? ' / m' : ''}
+                          </p>
                         </div>
                         <div className="flex items-center gap-1.5">
                           <button
@@ -326,7 +346,10 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
                           >
                             <Minus className="w-3 h-3" />
                           </button>
-                          <span className="font-mono w-5 text-center">{item.quantidade}</span>
+                          <span className="font-mono min-w-[2.2rem] text-center">
+                            {item.quantidade}
+                            {item.porMetro ? 'm' : ''}
+                          </span>
                           <button
                             type="button"
                             onClick={() =>
@@ -342,6 +365,24 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
                           >
                             <Plus className="w-3 h-3" />
                           </button>
+                          {item.porMetro && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCart((prev) =>
+                                  prev.map((i) =>
+                                    i.peca_id === item.peca_id
+                                      ? {...i, quantidade: Math.min(i.max, i.quantidade + 5)}
+                                      : i,
+                                  ),
+                                )
+                              }
+                              className="px-1.5 py-0.5 rounded border border-blue-200 dark:border-zinc-700 text-[10px] font-mono text-blue-600 cursor-pointer"
+                              title="Adicionar 5 metros"
+                            >
+                              +5m
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setCart((prev) => prev.filter((i) => i.peca_id !== item.peca_id))}

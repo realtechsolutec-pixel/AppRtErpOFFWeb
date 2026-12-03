@@ -13,7 +13,13 @@ import {
   X,
 } from 'lucide-react';
 import type {CotacaoPreco, OrdemServico, OsPrioridade, PecaEstoque, PedidoPeca} from '../types/database';
-import {extractErrorMessage, formatCurrency} from '../lib/formatters';
+import {
+  applyMeterMarker,
+  extractErrorMessage,
+  formatCurrency,
+  isProductByMeter,
+  stripMeterMarker,
+} from '../lib/formatters';
 import {supabase, uploadImageAsWebP} from '../lib/supabase';
 
 interface Props {
@@ -56,6 +62,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
   const [precoVenda, setPrecoVenda] = useState('0');
   const [fotoUrl, setFotoUrl] = useState('');
   const [descricaoDet, setDescricaoDet] = useState('');
+  const [unidadeVenda, setUnidadeVenda] = useState<'UN' | 'M'>('UN');
   const [uploadingFoto, setUploadingFoto] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -107,6 +114,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
     setPrecoVenda('0');
     setFotoUrl('');
     setDescricaoDet('');
+    setUnidadeVenda('UN');
     setError(null);
     setPecaModal(true);
   };
@@ -123,7 +131,8 @@ export const PecasEstoqueView: React.FC<Props> = ({
     setPrecoCusto(String(p.preco_custo));
     setPrecoVenda(String(p.preco_venda));
     setFotoUrl(p.foto_url || '');
-    setDescricaoDet(p.descricao_detalhada || '');
+    setDescricaoDet(stripMeterMarker(p.descricao_detalhada));
+    setUnidadeVenda(isProductByMeter(p) ? 'M' : 'UN');
     setError(null);
     setPecaModal(true);
   };
@@ -161,7 +170,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
         preco_custo: Math.max(0, Number(precoCusto) || 0),
         preco_venda: Math.max(0, Number(precoVenda) || 0),
         foto_url: fotoUrl || '',
-        descricao_detalhada: descricaoDet.trim() || '',
+        descricao_detalhada: applyMeterMarker(descricaoDet.trim(), unidadeVenda === 'M'),
       };
       if (editingPeca) {
         const {error: upErr} = await supabase.from('pecas_estoque').update(payload).eq('id', editingPeca.id);
@@ -430,6 +439,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                   <tbody className="divide-y divide-blue-50 dark:divide-zinc-800 text-sm">
                     {filteredPecas.map((p) => {
                       const isLow = p.quantidade <= p.estoque_minimo;
+                      const byMeter = isProductByMeter(p);
                       return (
                         <tr key={p.id} className="hover:bg-blue-50/40 dark:hover:bg-zinc-800/40">
                           <td className="py-3 px-4">
@@ -451,6 +461,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                                 <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
                                   {p.codigo_sku ? `SKU ${p.codigo_sku} · ` : ''}
                                   {p.categoria}
+                                  {byMeter ? ' · Venda por metro (m)' : ''}
                                 </p>
                               </div>
                             </div>
@@ -460,7 +471,18 @@ export const PecasEstoqueView: React.FC<Props> = ({
                             <p className="truncate">{p.fornecedor || '—'}</p>
                           </td>
                           <td className="py-3 px-4">
-                            <div className="flex items-center justify-center gap-1.5 font-mono tabular-nums">
+                            <div className="flex items-center justify-center gap-1 font-mono tabular-nums whitespace-nowrap">
+                              {byMeter && (
+                                <button
+                                  type="button"
+                                  disabled={isBlocked || p.quantidade <= 0}
+                                  onClick={() => handleAdjustStock(p, -10)}
+                                  className="px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 text-[10px] hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+                                  title="Remover 10 metros"
+                                >
+                                  -10
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={isBlocked || p.quantidade <= 0}
@@ -470,11 +492,12 @@ export const PecasEstoqueView: React.FC<Props> = ({
                                 <Minus className="w-3 h-3" />
                               </button>
                               <span
-                                className={`min-w-[2.5rem] text-center font-bold ${
+                                className={`min-w-[3.2rem] text-center font-bold ${
                                   isLow ? 'text-red-600 dark:text-red-400' : 'text-zinc-900 dark:text-white'
                                 }`}
                               >
                                 {p.quantidade}
+                                {byMeter ? ' m' : ''}
                               </span>
                               <button
                                 type="button"
@@ -484,13 +507,26 @@ export const PecasEstoqueView: React.FC<Props> = ({
                               >
                                 <Plus className="w-3 h-3" />
                               </button>
+                              {byMeter && (
+                                <button
+                                  type="button"
+                                  disabled={isBlocked}
+                                  onClick={() => handleAdjustStock(p, 10)}
+                                  className="px-1.5 py-0.5 rounded border border-zinc-200 dark:border-zinc-700 text-[10px] hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
+                                  title="Adicionar 10 metros"
+                                >
+                                  +10
+                                </button>
+                              )}
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-zinc-500 dark:text-zinc-400 hidden sm:table-cell">
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-xs text-zinc-500 dark:text-zinc-400 hidden sm:table-cell whitespace-nowrap">
                             {formatCurrency(p.preco_custo)}
+                            {byMeter ? '/m' : ''}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-zinc-900 dark:text-white">
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-zinc-900 dark:text-white whitespace-nowrap">
                             {formatCurrency(p.preco_venda)}
+                            {byMeter ? ' / m' : ''}
                           </td>
                           <td className="py-3 px-4 text-right whitespace-nowrap">
                             <button
@@ -656,6 +692,36 @@ export const PecasEstoqueView: React.FC<Props> = ({
             )}
 
             <form onSubmit={handleSavePeca} className="mt-4 space-y-3.5">
+              <div className="rounded-xl border border-blue-200/80 dark:border-zinc-700 bg-blue-50/50 dark:bg-zinc-950/60 p-3 space-y-2">
+                <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
+                  Forma de Venda / Unidade de Estoque
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setUnidadeVenda('UN')}
+                    className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer text-left ${
+                      unidadeVenda === 'UN'
+                        ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                        : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                    }`}
+                  >
+                    Por Unidade (un) — Peças em geral
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUnidadeVenda('M')}
+                    className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer text-left ${
+                      unidadeVenda === 'M'
+                        ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                        : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-700 dark:text-zinc-300'
+                    }`}
+                  >
+                    Por Metro (m) — Fios, cabos e arames
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
@@ -664,6 +730,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
                   <input
                     type="text"
                     required
+                    placeholder={
+                      unidadeVenda === 'M'
+                        ? 'Ex: Arame Aço Inox Cerca Elétrica / Cabo Coaxial 4mm'
+                        : 'Ex: Fonte 12V 2A, Placa Central, Bateria...'
+                    }
                     value={nome}
                     onChange={(e) => setNome(e.target.value)}
                     className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
@@ -721,7 +792,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Quantidade
+                    {unidadeVenda === 'M' ? 'Metragem Estoque (m)' : 'Quantidade'}
                   </label>
                   <input
                     type="number"
@@ -734,7 +805,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Estoque Mínimo
+                    {unidadeVenda === 'M' ? 'Estoque Mínimo (m)' : 'Estoque Mínimo'}
                   </label>
                   <input
                     type="number"
@@ -747,7 +818,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Preço Custo (R$)
+                    {unidadeVenda === 'M' ? 'Custo p/ Metro (R$)' : 'Preço Custo (R$)'}
                   </label>
                   <input
                     type="number"
@@ -761,7 +832,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Preço Venda (R$)
+                    {unidadeVenda === 'M' ? 'Venda p/ Metro (R$)' : 'Preço Venda (R$)'}
                   </label>
                   <input
                     type="number"

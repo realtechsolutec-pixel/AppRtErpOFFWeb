@@ -2,22 +2,32 @@ import React, {useMemo, useState} from 'react';
 import {
   Ban,
   CheckCircle2,
+  ExternalLink,
   History,
   Minus,
   Package,
   Plus,
   Printer,
   Search,
+  Share2,
   ShoppingCart,
   Trash2,
 } from 'lucide-react';
-import type {Cliente, Funcionario, PecaEstoque, Venda} from '../types/database';
-import {extractErrorMessage, formatCurrency, formatDateTime} from '../lib/formatters';
+import type {Cliente, ConfiguracoesOficina, Funcionario, PecaEstoque, Venda} from '../types/database';
+import {
+  extractErrorMessage,
+  formatCurrency,
+  formatDateTime,
+  formatMetersNumber,
+  isProductByMeter,
+} from '../lib/formatters';
+import {buildVendaPdf, sharePdfViaWhatsApp, type WhatsAppShareResult} from '../lib/pdfShare';
 import {supabase} from '../lib/supabase';
 
 interface Props {
   isBlocked: boolean;
   currentUserName: string;
+  config: ConfiguracoesOficina | null;
   pecas: PecaEstoque[];
   clientes: Cliente[];
   funcionarios: Funcionario[];
@@ -33,11 +43,13 @@ interface CartItem {
   quantidade: number;
   preco_unitario: number;
   maxEstoque: number;
+  porMetro: boolean;
 }
 
 export const PdvVendasView: React.FC<Props> = ({
   isBlocked,
   currentUserName,
+  config,
   pecas,
   clientes,
   funcionarios,
@@ -60,6 +72,9 @@ export const PdvVendasView: React.FC<Props> = ({
   const [observacoes, setObservacoes] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+  const [sharingVendaId, setSharingVendaId] = useState<string | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<WhatsAppShareResult | null>(null);
+  const [lastVenda, setLastVenda] = useState<Venda | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -84,14 +99,16 @@ export const PdvVendasView: React.FC<Props> = ({
 
   const addToCart = (p: PecaEstoque) => {
     if (p.quantidade <= 0) return;
+    const byMeter = isProductByMeter(p);
     setError(null);
     setSuccessMsg(null);
     setCart((prev) => {
       const existing = prev.find((i) => i.peca_id === p.id);
       if (existing) {
-        if (existing.quantidade >= p.quantidade) return prev;
+        const nextQty = Math.round((existing.quantidade + 1) * 100) / 100;
+        if (nextQty > p.quantidade) return prev;
         return prev.map((i) =>
-          i.peca_id === p.id ? {...i, quantidade: i.quantidade + 1} : i,
+          i.peca_id === p.id ? {...i, quantidade: nextQty} : i,
         );
       }
       return [
@@ -103,6 +120,7 @@ export const PdvVendasView: React.FC<Props> = ({
           quantidade: 1,
           preco_unitario: Number(p.preco_venda || 0),
           maxEstoque: p.quantidade,
+          porMetro: byMeter,
         },
       ];
     });
@@ -113,12 +131,28 @@ export const PdvVendasView: React.FC<Props> = ({
       prev
         .map((item, i) => {
           if (i !== idx) return item;
-          const next = item.quantidade + delta;
+          const next = Math.round((item.quantidade + delta) * 100) / 100;
           if (next <= 0) return null;
-          if (item.peca_id && next > item.maxEstoque) return item;
+          if (item.peca_id && next > item.maxEstoque) {
+            return {...item, quantidade: item.maxEstoque};
+          }
           return {...item, quantidade: next};
         })
         .filter(Boolean) as CartItem[],
+    );
+  };
+
+  const setCartExactQty = (idx: number, raw: string) => {
+    const normalized = raw.replace(',', '.');
+    const parsed = Number(normalized);
+    if (!Number.isFinite(parsed) || parsed <= 0) return;
+    setCart((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const clamped = item.peca_id ? Math.min(parsed, item.maxEstoque) : parsed;
+        const clean = item.porMetro ? Math.round(clamped * 100) / 100 : Math.max(1, Math.round(clamped));
+        return {...item, quantidade: clean};
+      }),
     );
   };
 
@@ -150,6 +184,43 @@ export const PdvVendasView: React.FC<Props> = ({
     setSuccessMsg(null);
 
     try {
+      const fractionalMeterAdjustments: Array<{pecaId: string; deductMeters: number; currentStock: number}> = [];
+      const rpcItens = cart.map((i) => {
+        if (!i.porMetro) {
+          return {
+            peca_id: i.peca_id,
+            codigo_sku: i.codigo_sku,
+            nome: i.nome,
+            quantidade: Math.max(1, Math.round(i.quantidade)),
+            preco_unitario: i.preco_unitario,
+          };
+        }
+        if (Number.isInteger(i.quantidade)) {
+          return {
+            peca_id: i.peca_id,
+            codigo_sku: i.codigo_sku,
+            nome: i.nome,
+            quantidade: i.quantidade,
+            preco_unitario: i.preco_unitario,
+          };
+        }
+        const exactSubtotal = Math.round(i.preco_unitario * i.quantidade * 100) / 100;
+        if (i.peca_id) {
+          fractionalMeterAdjustments.push({
+            pecaId: i.peca_id,
+            deductMeters: Math.max(1, Math.round(i.quantidade)),
+            currentStock: i.maxEstoque,
+          });
+        }
+        return {
+          peca_id: null,
+          codigo_sku: i.codigo_sku,
+          nome: `${i.nome} (${formatMetersNumber(i.quantidade)} m × ${formatCurrency(i.preco_unitario)}/m)`,
+          quantidade: 1,
+          preco_unitario: exactSubtotal,
+        };
+      });
+
       const {data, error: rpcErr} = await supabase.rpc('registrar_venda_completa', {
         p_cliente_id: clienteId || null,
         p_cliente_nome: clienteNome.trim() || 'Consumidor Final',
@@ -160,18 +231,22 @@ export const PdvVendasView: React.FC<Props> = ({
         p_desconto: discountVal,
         p_pagamento_pendente: pagamentoPendente,
         p_observacoes: observacoes.trim(),
-        p_itens: cart.map((i) => ({
-          peca_id: i.peca_id,
-          codigo_sku: i.codigo_sku,
-          nome: i.nome,
-          quantidade: i.quantidade,
-          preco_unitario: i.preco_unitario,
-        })),
+        p_itens: rpcItens,
       });
 
       if (rpcErr) throw rpcErr;
 
-      const createdVenda = Array.isArray(data) ? data[0] : data;
+      if (fractionalMeterAdjustments.length > 0) {
+        for (const adj of fractionalMeterAdjustments) {
+          const livePeca = pecas.find((p) => p.id === adj.pecaId);
+          const baseStock = livePeca ? livePeca.quantidade : adj.currentStock;
+          const nextQty = Math.max(0, baseStock - adj.deductMeters);
+          await supabase.from('pecas_estoque').update({quantidade: nextQty}).eq('id', adj.pecaId);
+        }
+      }
+
+      const createdVenda = (Array.isArray(data) ? data[0] : data) as Venda | null;
+      setLastVenda(createdVenda || null);
       setCart([]);
       setDesconto('0');
       setObservacoes('');
@@ -184,6 +259,28 @@ export const PdvVendasView: React.FC<Props> = ({
       setError(extractErrorMessage(err));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleShareVendaPdf = async (venda: Venda) => {
+    setSharingVendaId(venda.id);
+    setError(null);
+    setShareFeedback(null);
+    try {
+      const {doc, fileName, message} = await buildVendaPdf(venda, config, pecas);
+      const result = await sharePdfViaWhatsApp({
+        doc,
+        fileName,
+        phone: venda.cliente_telefone,
+        message,
+      });
+      if (result.method !== 'cancelled') {
+        setShareFeedback(result);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSharingVendaId(null);
     }
   };
 
@@ -237,9 +334,56 @@ export const PdvVendasView: React.FC<Props> = ({
         </div>
       )}
       {successMsg && (
-        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 p-3 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{successMsg}</span>
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 p-3 text-xs text-emerald-800 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+          {lastVenda && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={sharingVendaId === lastVenda.id}
+                onClick={() => handleShareVendaPdf(lastVenda)}
+                className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Enviar PDF WhatsApp</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onPrintVenda(lastVenda)}
+                className="inline-flex items-center gap-1.5 rounded-md bg-blue-600 hover:bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Imprimir Nota</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {shareFeedback && (
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              {shareFeedback.method === 'native_share'
+                ? `PDF "${shareFeedback.fileName}" compartilhado via WhatsApp!`
+                : `PDF "${shareFeedback.fileName}" baixado! Anexe o arquivo na conversa do WhatsApp.`}
+            </span>
+          </div>
+          {shareFeedback.method === 'download_and_link' && (
+            <a
+              href={shareFeedback.whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap"
+            >
+              <span>Abrir WhatsApp</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
         </div>
       )}
 
@@ -266,6 +410,7 @@ export const PdvVendasView: React.FC<Props> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {availableProducts.map((p) => {
                   const outOfStock = p.quantidade <= 0;
+                  const byMeter = isProductByMeter(p);
                   return (
                     <button
                       key={p.id}
@@ -290,13 +435,18 @@ export const PdvVendasView: React.FC<Props> = ({
                         <div className="min-w-0">
                           <p className="text-sm font-medium text-zinc-900 dark:text-white truncate">{p.nome}</p>
                           <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
-                            {outOfStock ? 'Sem estoque' : `Disp: ${p.quantidade} un.`}
+                            {outOfStock
+                              ? 'Sem estoque'
+                              : byMeter
+                                ? `Disp: ${p.quantidade} m · Por metro`
+                                : `Disp: ${p.quantidade} un.`}
                           </p>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <p className="text-sm font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                        <p className="text-sm font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400 whitespace-nowrap">
                           {formatCurrency(p.preco_venda)}
+                          {byMeter ? '/m' : ''}
                         </p>
                       </div>
                     </button>
@@ -317,39 +467,76 @@ export const PdvVendasView: React.FC<Props> = ({
                 Clique nos produtos ao lado para adicionar ao caixa.
               </p>
             ) : (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-60 overflow-y-auto">
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800 max-h-72 overflow-y-auto">
                 {cart.map((item, idx) => (
-                  <div key={item.peca_id || idx} className="py-2.5 flex items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-medium text-zinc-900 dark:text-white truncate">{item.nome}</p>
-                      <p className="text-[11px] font-mono tabular-nums text-zinc-500">
-                        {formatCurrency(item.preco_unitario)} un.
-                      </p>
+                  <div key={item.peca_id || idx} className="py-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-medium text-zinc-900 dark:text-white truncate">{item.nome}</p>
+                        <p className="text-[11px] font-mono tabular-nums text-zinc-500">
+                          {formatCurrency(item.preco_unitario)} {item.porMetro ? '/ m' : 'un.'} ·{' '}
+                          <span className="font-semibold text-zinc-700 dark:text-zinc-300">
+                            {formatCurrency(item.preco_unitario * item.quantidade)}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 font-mono tabular-nums shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(idx, -1)}
+                          className="p-1 rounded border border-zinc-200 dark:border-zinc-700 cursor-pointer"
+                        >
+                          <Minus className="w-3 h-3" />
+                        </button>
+                        {item.porMetro ? (
+                          <div className="flex items-center gap-0.5">
+                            <input
+                              type="number"
+                              min="0.1"
+                              step="0.5"
+                              max={item.maxEstoque}
+                              value={item.quantidade}
+                              onChange={(e) => setCartExactQty(idx, e.target.value)}
+                              aria-label={`Metragem de ${item.nome}`}
+                              className="w-14 text-center text-xs font-semibold rounded border border-blue-200 dark:border-zinc-700 bg-blue-50/40 dark:bg-zinc-950 py-0.5 text-zinc-900 dark:text-white"
+                            />
+                            <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-400">m</span>
+                          </div>
+                        ) : (
+                          <span className="w-6 text-center text-xs font-semibold">{item.quantidade}</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(idx, 1)}
+                          className="p-1 rounded border border-zinc-200 dark:border-zinc-700 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer ml-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1.5 font-mono tabular-nums">
-                      <button
-                        type="button"
-                        onClick={() => updateCartQty(idx, -1)}
-                        className="p-1 rounded border border-zinc-200 dark:border-zinc-700 cursor-pointer"
-                      >
-                        <Minus className="w-3 h-3" />
-                      </button>
-                      <span className="w-6 text-center text-xs font-semibold">{item.quantidade}</span>
-                      <button
-                        type="button"
-                        onClick={() => updateCartQty(idx, 1)}
-                        className="p-1 rounded border border-zinc-200 dark:border-zinc-700 cursor-pointer"
-                      >
-                        <Plus className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setCart((prev) => prev.filter((_, i) => i !== idx))}
-                        className="p-1 text-zinc-400 hover:text-red-600 cursor-pointer ml-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    {item.porMetro && (
+                      <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                        <span className="font-sans text-zinc-500">Atalhos:</span>
+                        {[5, 10, 25, 50].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => updateCartQty(idx, m)}
+                            disabled={item.quantidade >= item.maxEstoque}
+                            className="px-1.5 py-0.5 rounded border border-blue-200 dark:border-zinc-700 bg-blue-50/60 dark:bg-zinc-800 text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white disabled:opacity-40 cursor-pointer"
+                          >
+                            +{m}m
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -511,9 +698,18 @@ export const PdvVendasView: React.FC<Props> = ({
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <button
                           type="button"
+                          disabled={sharingVendaId === v.id}
+                          onClick={() => handleShareVendaPdf(v)}
+                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 cursor-pointer"
+                          title="Enviar PDF da Nota de Venda via WhatsApp"
+                        >
+                          <Share2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => onPrintVenda(v)}
-                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer"
-                          title="Imprimir Recibo A4 / 80mm"
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer ml-1"
+                          title="Imprimir Nota de Venda A4 / 80mm"
                         >
                           <Printer className="w-4 h-4" />
                         </button>

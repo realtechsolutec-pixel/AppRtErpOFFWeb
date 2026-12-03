@@ -4,27 +4,41 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Clock,
+  ExternalLink,
+  FileText,
   Pencil,
   Plus,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
-import type {TransacaoFinanceira} from '../types/database';
+import type {ConfiguracoesOficina, OrdemServico, TransacaoFinanceira} from '../types/database';
 import {extractErrorMessage, formatCurrency, formatDate, todayIsoDate} from '../lib/formatters';
+import {
+  buildNotaServicoTransacaoPdf,
+  sharePdfViaWhatsApp,
+  type WhatsAppShareResult,
+} from '../lib/pdfShare';
 import {supabase} from '../lib/supabase';
 
 interface Props {
   ownerId: string;
   isBlocked: boolean;
+  config: ConfiguracoesOficina | null;
   transacoes: TransacaoFinanceira[];
+  ordens: OrdemServico[];
+  onPrintTransacao: (t: TransacaoFinanceira) => void;
   onRefresh: () => Promise<void>;
 }
 
 export const FinanceiroView: React.FC<Props> = ({
   ownerId,
   isBlocked,
+  config,
   transacoes,
+  ordens,
+  onPrintTransacao,
   onRefresh,
 }) => {
   const [escopoFilter, setEscopoFilter] = useState<'TODOS' | 'LOJA' | 'PESSOAL'>('LOJA');
@@ -46,7 +60,32 @@ export const FinanceiroView: React.FC<Props> = ({
   const [isContaFixa, setIsContaFixa] = useState(false);
   const [observacoes, setObservacoes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [sharingId, setSharingId] = useState<string | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<WhatsAppShareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const handleShareNotaServico = async (t: TransacaoFinanceira) => {
+    setSharingId(t.id);
+    setError(null);
+    setShareFeedback(null);
+    try {
+      const linkedOs = t.os_id ? ordens.find((o) => o.id === t.os_id) || null : null;
+      const {doc, fileName, message} = await buildNotaServicoTransacaoPdf(t, config, linkedOs);
+      const result = await sharePdfViaWhatsApp({
+        doc,
+        fileName,
+        phone: linkedOs?.cliente_telefone,
+        message,
+      });
+      if (result.method !== 'cancelled') {
+        setShareFeedback(result);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSharingId(null);
+    }
+  };
 
   const scopedList = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -284,6 +323,30 @@ export const FinanceiroView: React.FC<Props> = ({
         </div>
       )}
 
+      {shareFeedback && !modalOpen && (
+        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              {shareFeedback.method === 'native_share'
+                ? `PDF "${shareFeedback.fileName}" compartilhado via WhatsApp!`
+                : `PDF "${shareFeedback.fileName}" baixado! Anexe o arquivo na conversa do WhatsApp.`}
+            </span>
+          </div>
+          {shareFeedback.method === 'download_and_link' && (
+            <a
+              href={shareFeedback.whatsappUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap"
+            >
+              <span>Abrir WhatsApp</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      )}
+
       {/* Ledger Table */}
       <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
         {scopedList.length === 0 ? (
@@ -354,11 +417,32 @@ export const FinanceiroView: React.FC<Props> = ({
                       {t.tipo === 'RECEBER' ? '+' : '-'} {formatCurrency(t.valor)}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
+                      {t.tipo === 'RECEBER' && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={sharingId === t.id}
+                            onClick={() => handleShareNotaServico(t)}
+                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 cursor-pointer"
+                            title="Enviar PDF da Nota de Serviço via WhatsApp"
+                          >
+                            <Share2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPrintTransacao(t)}
+                            className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer ml-1"
+                            title="Nota de Serviço (PDF / Impressão)"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEdit(t)}
                         disabled={isBlocked}
-                        className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer"
+                        className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer ml-1"
                       >
                         <Pencil className="w-4 h-4" />
                       </button>
