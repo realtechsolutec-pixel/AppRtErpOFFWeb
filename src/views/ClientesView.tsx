@@ -1,5 +1,6 @@
 import React, {useMemo, useRef, useState} from 'react';
 import {
+  AlertTriangle,
   Building2,
   CheckCircle2,
   ClipboardList,
@@ -23,6 +24,7 @@ import {
   formatDate,
   formatMetersNumber,
   isProductByMeter,
+  normalizeSearchText,
   OS_STATUS_META,
 } from '../lib/formatters';
 import {
@@ -103,12 +105,32 @@ export const ClientesView: React.FC<Props> = ({
   const [endereco, setEndereco] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [confirmDuplicate, setConfirmDuplicate] = useState(false);
   const [sharingDocId, setSharingDocId] = useState<string | null>(null);
   const [historyShareFeedback, setHistoryShareFeedback] = useState<WhatsAppShareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsSqlFix, setNeedsSqlFix] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
   const modalCardRef = useRef<HTMLDivElement>(null);
+
+  const duplicateClientes = useMemo(() => {
+    const normNome = normalizeSearchText(nome);
+    const telDigits = telefone.replace(/\D/g, '');
+    const docDigits = documento.replace(/\D/g, '');
+    if (normNome.length < 3 && telDigits.length < 8 && docDigits.length < 6) {
+      return [] as Cliente[];
+    }
+    return clientes.filter((c) => {
+      if (editing && c.id === editing.id) return false;
+      const cNome = normalizeSearchText(c.nome);
+      const cTel = readClientField(c, 'telefone', 'celular', 'whatsapp').replace(/\D/g, '');
+      const cDoc = readClientField(c, 'documento', 'cpf_cnpj', 'cpf', 'cnpj').replace(/\D/g, '');
+      const matchTel = telDigits.length >= 8 && cTel === telDigits;
+      const matchDoc = docDigits.length >= 6 && cDoc === docDigits;
+      const matchNome = normNome.length >= 3 && cNome === normNome;
+      return matchTel || matchDoc || matchNome;
+    });
+  }, [clientes, nome, telefone, documento, editing]);
 
   const handleShareHistoryOs = async (os: OrdemServico) => {
     setSharingDocId(os.id);
@@ -206,6 +228,7 @@ export const ClientesView: React.FC<Props> = ({
     setEmail('');
     setEndereco('');
     setObservacoes('');
+    setConfirmDuplicate(false);
     setError(null);
     setNeedsSqlFix(false);
     setModalOpen(true);
@@ -220,6 +243,7 @@ export const ClientesView: React.FC<Props> = ({
     setEmail(c.email || '');
     setEndereco(c.endereco || '');
     setObservacoes(readClientField(c, 'observacoes', 'obs'));
+    setConfirmDuplicate(false);
     setError(null);
     setNeedsSqlFix(false);
     setModalOpen(true);
@@ -242,6 +266,11 @@ export const ClientesView: React.FC<Props> = ({
     }
     if (!telefoneTrimmed) {
       setError('Informe o telefone / WhatsApp do cliente.');
+      modalCardRef.current?.scrollTo({top: 0, behavior: 'smooth'});
+      return;
+    }
+    if (duplicateClientes.length > 0 && !confirmDuplicate) {
+      setConfirmDuplicate(true);
       modalCardRef.current?.scrollTo({top: 0, behavior: 'smooth'});
       return;
     }
@@ -926,6 +955,29 @@ export const ClientesView: React.FC<Props> = ({
               </div>
             )}
 
+            {duplicateClientes.length > 0 && (
+              <div className="mt-4 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Aviso de duplicidade de cliente ({duplicateClientes.length})</span>
+                </div>
+                <ul className="space-y-0.5 pl-5 list-disc">
+                  {duplicateClientes.slice(0, 4).map((dup) => (
+                    <li key={dup.id}>
+                      <strong>{dup.nome}</strong>
+                      {dup.telefone ? ` · Tel: ${dup.telefone}` : ''}
+                      {dup.documento ? ` · Doc: ${dup.documento}` : ''}
+                    </li>
+                  ))}
+                </ul>
+                {confirmDuplicate && (
+                  <p className="font-semibold text-amber-800 dark:text-amber-300 pt-1">
+                    Já existe cliente com nome, telefone ou documento semelhante. Clique em &quot;Salvar Mesmo Assim&quot; para confirmar.
+                  </p>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleSave} noValidate className="mt-4 space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="sm:col-span-2">
@@ -936,7 +988,10 @@ export const ClientesView: React.FC<Props> = ({
                     type="text"
                     required
                     value={nome}
-                    onChange={(e) => setNome(e.target.value)}
+                    onChange={(e) => {
+                      setNome(e.target.value);
+                      setConfirmDuplicate(false);
+                    }}
                     className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
@@ -964,7 +1019,10 @@ export const ClientesView: React.FC<Props> = ({
                     type="text"
                     required
                     value={telefone}
-                    onChange={(e) => setTelefone(e.target.value)}
+                    onChange={(e) => {
+                      setTelefone(e.target.value);
+                      setConfirmDuplicate(false);
+                    }}
                     placeholder="(11) 99999-9999"
                     className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
@@ -976,7 +1034,10 @@ export const ClientesView: React.FC<Props> = ({
                   <input
                     type="text"
                     value={documento}
-                    onChange={(e) => setDocumento(e.target.value)}
+                    onChange={(e) => {
+                      setDocumento(e.target.value);
+                      setConfirmDuplicate(false);
+                    }}
                     className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
@@ -1029,9 +1090,17 @@ export const ClientesView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                  className={`px-4 py-2 rounded-lg disabled:opacity-50 text-xs font-semibold text-white cursor-pointer ${
+                    confirmDuplicate
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
                 >
-                  {saving ? 'Salvando...' : 'Salvar Cliente'}
+                  {saving
+                    ? 'Salvando...'
+                    : confirmDuplicate
+                      ? 'Salvar Mesmo Assim'
+                      : 'Salvar Cliente'}
                 </button>
               </div>
             </form>

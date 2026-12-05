@@ -2,6 +2,8 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import type {Session} from '@supabase/supabase-js';
 import {
   BookOpen,
+  Calculator,
+  CalendarClock,
   ClipboardList,
   DollarSign,
   LayoutDashboard,
@@ -19,17 +21,21 @@ import type {
   AppSection,
   AssinaturaSaas,
   Cliente,
+  ConfigAgendamento,
   ConfiguracoesOficina,
   CotacaoPreco,
   Funcionario,
   MetasOficina,
   OrdemServico,
+  OsPrefillDraft,
   PecaEstoque,
   PedidoCatalogo,
   PedidoPeca,
   ServicoCatalogo,
+  StatusOsConfig,
   TransacaoFinanceira,
   Venda,
+  VisitaTecnica,
 } from './types/database';
 import {isSupabaseConfigured, supabase} from './lib/supabase';
 import {extractErrorMessage, todayIsoDate} from './lib/formatters';
@@ -48,6 +54,8 @@ import {PublicCatalogoView} from './views/PublicCatalogoView';
 import {FinanceiroView} from './views/FinanceiroView';
 import {FuncionariosView} from './views/FuncionariosView';
 import {ConfiguracoesView} from './views/ConfiguracoesView';
+import {ServicosPrecificacaoView} from './views/ServicosPrecificacaoView';
+import {AgendamentoVisitasView} from './views/AgendamentoVisitasView';
 
 interface NavItem {
   id: AppSection;
@@ -59,20 +67,38 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   {id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard},
   {id: 'ordens', label: 'Ordens de Serviço', icon: ClipboardList},
+  {id: 'agendamentos', label: 'Visitas Técnicas', icon: CalendarClock},
   {id: 'clientes', label: 'Clientes', icon: Users},
   {id: 'estoque', label: 'Peças e Estoque', icon: Package},
   {id: 'pdv', label: 'PDV / Vendas', icon: ShoppingCart},
+  {id: 'precificacao', label: 'Serviços e Precificação', icon: Calculator},
   {id: 'catalogo', label: 'Catálogo', icon: BookOpen},
   {id: 'financeiro', label: 'Financeiro', icon: DollarSign, adminOnly: true},
   {id: 'funcionarios', label: 'Funcionários', icon: Users, adminOnly: true},
   {id: 'configuracoes', label: 'Configurações', icon: Settings, adminOnly: true},
 ];
 
+function getCatalogParamFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const searchParams = new URLSearchParams(window.location.search);
+  const fromSearch = searchParams.get('catalogo')?.trim();
+  if (fromSearch) return fromSearch;
+
+  const hash = window.location.hash || '';
+  const qIndex = hash.indexOf('?');
+  if (qIndex !== -1) {
+    const hashParams = new URLSearchParams(hash.slice(qIndex));
+    const fromHash = hashParams.get('catalogo')?.trim();
+    if (fromHash) return fromHash;
+  }
+  return null;
+}
+
 export default function App() {
-  const [publicCatalogOwner, setPublicCatalogOwner] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('catalogo');
-  });
+  const [urlCatalogOwner, setUrlCatalogOwner] = useState<string | null>(() =>
+    getCatalogParamFromUrl(),
+  );
+  const [previewCatalogOpen, setPreviewCatalogOpen] = useState(false);
 
   const [session, setSession] = useState<Session | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -102,6 +128,12 @@ export default function App() {
   const [servicos, setServicos] = useState<ServicoCatalogo[]>([]);
   const [pedidosCatalogo, setPedidosCatalogo] = useState<PedidoCatalogo[]>([]);
   const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
+  const [configAgendamento, setConfigAgendamento] = useState<ConfigAgendamento | null>(null);
+  const [visitas, setVisitas] = useState<VisitaTecnica[]>([]);
+  const [visitasLoadError, setVisitasLoadError] = useState<string | null>(null);
+  const [customStatuses, setCustomStatuses] = useState<StatusOsConfig[]>([]);
+  const [statusLoadError, setStatusLoadError] = useState<string | null>(null);
+  const [osPrefillDraft, setOsPrefillDraft] = useState<OsPrefillDraft | null>(null);
 
   const [printOs, setPrintOs] = useState<OrdemServico | null>(null);
   const [printOsKind, setPrintOsKind] = useState<OsDocumentKind>('os');
@@ -136,6 +168,16 @@ export default function App() {
 
     return () => {
       sub.subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const syncCatalogUrl = () => setUrlCatalogOwner(getCatalogParamFromUrl());
+    window.addEventListener('popstate', syncCatalogUrl);
+    window.addEventListener('hashchange', syncCatalogUrl);
+    return () => {
+      window.removeEventListener('popstate', syncCatalogUrl);
+      window.removeEventListener('hashchange', syncCatalogUrl);
     };
   }, []);
 
@@ -202,6 +244,9 @@ export default function App() {
           servRes,
           pedCatRes,
           funcRes,
+          cfgAgRes,
+          visitasRes,
+          statusOsRes,
         ] = await Promise.all([
           supabase.from('configuracoes_oficina').select('*').eq('user_id', effectiveOwner).maybeSingle(),
           supabase.from('assinaturas_saas').select('*').eq('owner_user_id', effectiveOwner).maybeSingle(),
@@ -214,6 +259,13 @@ export default function App() {
           supabase.from('servicos_catalogo').select('*').order('nome', {ascending: true}),
           supabase.from('pedidos_catalogo').select('*').order('created_at', {ascending: false}),
           supabase.from('funcionarios').select('*').order('nome', {ascending: true}),
+          supabase.from('config_agendamento').select('*').eq('id', 1).maybeSingle(),
+          supabase
+            .from('visitas_tecnicas')
+            .select('*')
+            .order('data_visita', {ascending: true})
+            .order('created_at', {ascending: false}),
+          supabase.from('status_os_config').select('*').order('ordem', {ascending: true}),
         ]);
 
         let finalSub = (subRes.data as AssinaturaSaas) || null;
@@ -250,6 +302,39 @@ export default function App() {
         setServicos((servRes.data as ServicoCatalogo[]) || []);
         setPedidosCatalogo((pedCatRes.data as PedidoCatalogo[]) || []);
         setFuncionarios((funcRes.data as Funcionario[]) || []);
+
+        if (visitasRes.error || cfgAgRes.error) {
+          setVisitasLoadError(
+            extractErrorMessage(visitasRes.error || cfgAgRes.error),
+          );
+          setConfigAgendamento((cfgAgRes.data as ConfigAgendamento) || null);
+          setVisitas((visitasRes.data as VisitaTecnica[]) || []);
+        } else {
+          setVisitasLoadError(null);
+          setConfigAgendamento((cfgAgRes.data as ConfigAgendamento) || null);
+          setVisitas((visitasRes.data as VisitaTecnica[]) || []);
+        }
+
+        if (statusOsRes.error) {
+          setStatusLoadError(extractErrorMessage(statusOsRes.error));
+          setCustomStatuses([]);
+        } else {
+          setStatusLoadError(null);
+          let statusList = (statusOsRes.data as StatusOsConfig[]) || [];
+          if (statusList.length === 0 && !silent) {
+            const {error: seedErr} = await supabase.rpc('seed_default_os_statuses', {
+              p_owner_id: effectiveOwner,
+            });
+            if (!seedErr) {
+              const {data: seededData} = await supabase
+                .from('status_os_config')
+                .select('*')
+                .order('ordem', {ascending: true});
+              statusList = (seededData as StatusOsConfig[]) || [];
+            }
+          }
+          setCustomStatuses(statusList);
+        }
 
         if (effectiveAdmin) {
           const [finRes, metasRes] = await Promise.all([
@@ -309,6 +394,9 @@ export default function App() {
       'configuracoes_oficina',
       'metas_oficina',
       'assinaturas_saas',
+      'config_agendamento',
+      'visitas_tecnicas',
+      'status_os_config',
     ];
 
     let channel = supabase.channel(`rterp-sync-${session.user.id}`);
@@ -341,22 +429,11 @@ export default function App() {
     return {isBlocked: blocked, daysRemaining: days};
   }, [assinatura]);
 
-  if (publicCatalogOwner) {
+  // Direct Public Catalog Route (?catalogo=<owner_id>) — loads immediately without login/admin UI
+  if (urlCatalogOwner) {
     return (
       <>
-        <PublicCatalogoView
-          ownerId={publicCatalogOwner}
-          onExitPublic={
-            session
-              ? () => {
-                  const url = new URL(window.location.href);
-                  url.searchParams.delete('catalogo');
-                  window.history.replaceState({}, '', url.toString());
-                  setPublicCatalogOwner(null);
-                }
-              : undefined
-          }
-        />
+        <PublicCatalogoView ownerId={urlCatalogOwner} />
         <OfflineIndicator />
       </>
     );
@@ -374,6 +451,18 @@ export default function App() {
     return (
       <>
         <AuthScreen />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  if (previewCatalogOpen && ownerId) {
+    return (
+      <>
+        <PublicCatalogoView
+          ownerId={ownerId}
+          onExitPublic={() => setPreviewCatalogOpen(false)}
+        />
         <OfflineIndicator />
       </>
     );
@@ -571,6 +660,21 @@ export default function App() {
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton compact />
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setSection('configuracoes')}
+                className={`p-2 rounded-xl border transition-all duration-200 shadow-xs cursor-pointer ${
+                  section === 'configuracoes'
+                    ? 'bg-blue-600 border-blue-600 text-white'
+                    : 'border-blue-200 dark:border-blue-900/70 bg-blue-50/70 dark:bg-zinc-900 text-blue-700 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-zinc-800'
+                }`}
+                title="Configurações e Status de OS"
+                aria-label="Configurações"
+              >
+                <Settings className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
@@ -613,6 +717,9 @@ export default function App() {
                   transacoes={transacoes}
                   vendas={vendas}
                   metas={metas}
+                  visitas={visitas}
+                  configAgendamento={configAgendamento}
+                  customStatuses={customStatuses}
                   onNavigate={setSection}
                   onRefresh={loadWorkshopData}
                 />
@@ -649,9 +756,44 @@ export default function App() {
                   funcionarios={funcionarios}
                   servicos={servicos}
                   pecas={pecas}
+                  transacoes={transacoes}
+                  customStatuses={customStatuses}
+                  prefillDraft={osPrefillDraft}
+                  onConsumePrefill={() => setOsPrefillDraft(null)}
                   onPrintOs={(os, kind = 'os') => {
                     setPrintOsKind(kind);
                     setPrintOs(os);
+                  }}
+                  onRefresh={loadWorkshopData}
+                />
+              )}
+
+              {section === 'agendamentos' && (
+                <AgendamentoVisitasView
+                  isBlocked={isBlocked}
+                  clientes={clientes}
+                  configAgendamento={configAgendamento}
+                  visitas={visitas}
+                  visitasLoadError={visitasLoadError}
+                  onGenerateOs={(visita) => {
+                    setOsPrefillDraft({
+                      nonce: Date.now(),
+                      cliente_id: visita.cliente_id,
+                      cliente_nome: visita.cliente_nome,
+                      cliente_telefone: visita.cliente_telefone,
+                      endereco: visita.endereco,
+                      equipamento: visita.tipo_servico,
+                      defeito_relatado: [
+                        `Visita Técnica (${visita.origem})`,
+                        visita.recado_cliente ? `Recado: ${visita.recado_cliente}` : '',
+                        visita.ponto_referencia ? `Ref: ${visita.ponto_referencia}` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                      pecas_utilizadas: visita.checklist_materiais || '',
+                      prioridade: visita.prioridade === 'Urgente' ? 'URGENTE' : 'NORMAL',
+                    });
+                    setSection('ordens');
                   }}
                   onRefresh={loadWorkshopData}
                 />
@@ -684,6 +826,16 @@ export default function App() {
                 />
               )}
 
+              {section === 'precificacao' && (
+                <ServicosPrecificacaoView
+                  ownerId={ownerId}
+                  isBlocked={isBlocked}
+                  config={config}
+                  servicos={servicos}
+                  onRefresh={loadWorkshopData}
+                />
+              )}
+
               {section === 'catalogo' && (
                 <CatalogoView
                   ownerId={ownerId}
@@ -692,7 +844,7 @@ export default function App() {
                   servicos={servicos}
                   pedidosCatalogo={pedidosCatalogo}
                   onRefresh={loadWorkshopData}
-                  onOpenPublicPreview={() => setPublicCatalogOwner(ownerId)}
+                  onOpenPublicPreview={() => setPreviewCatalogOpen(true)}
                 />
               )}
 
@@ -703,7 +855,13 @@ export default function App() {
                   config={config}
                   transacoes={transacoes}
                   ordens={ordens}
+                  pecas={pecas}
+                  customStatuses={customStatuses}
                   onPrintTransacao={(t) => setPrintTransacao(t)}
+                  onPrintOs={(os, kind = 'os') => {
+                    setPrintOsKind(kind);
+                    setPrintOs(os);
+                  }}
                   onRefresh={loadWorkshopData}
                 />
               )}
@@ -724,6 +882,8 @@ export default function App() {
                   isAdmin={isAdmin}
                   config={config}
                   assinatura={assinatura}
+                  customStatuses={customStatuses}
+                  statusLoadError={statusLoadError}
                   onRefresh={loadWorkshopData}
                 />
               )}
@@ -738,10 +898,11 @@ export default function App() {
       </div>
 
       {/* Mobile Fixed Bottom Navigation Bar (Blue with White Text) */}
-      <nav className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-blue-800 to-blue-700 dark:from-zinc-950 dark:to-blue-950 text-white border-t border-blue-600/60 shadow-[0_-6px_24px_rgba(15,23,42,0.2)] grid grid-cols-4 h-16 pb-safe px-2 py-1.5 gap-1.5">
+      <nav className="no-print lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-gradient-to-t from-blue-800 to-blue-700 dark:from-zinc-950 dark:to-blue-950 text-white border-t border-blue-600/60 shadow-[0_-6px_24px_rgba(15,23,42,0.2)] grid grid-cols-5 h-16 pb-safe px-1.5 py-1.5 gap-1">
         {[
           {id: 'dashboard' as AppSection, label: 'Início', icon: LayoutDashboard},
           {id: 'ordens' as AppSection, label: 'Ordens', icon: ClipboardList},
+          {id: 'agendamentos' as AppSection, label: 'Visitas', icon: CalendarClock},
           {id: 'pdv' as AppSection, label: 'PDV', icon: ShoppingCart},
           {id: 'estoque' as AppSection, label: 'Estoque', icon: Package},
         ].map((tab) => {
@@ -778,6 +939,7 @@ export default function App() {
           venda={printVenda}
           transacao={printTransacao}
           pecas={pecas}
+          clientes={clientes}
           linkedOs={
             printTransacao?.os_id
               ? ordens.find((o) => o.id === printTransacao.os_id) || null

@@ -253,6 +253,7 @@ export async function buildOsPdf(
   os: OrdemServico,
   config: ConfiguracoesOficina | null,
   kind: OsDocumentKind = 'os',
+  clientAddress?: string | null,
 ): Promise<{doc: jsPDF; fileName: string; message: string}> {
   const doc = new jsPDF({unit: 'mm', format: 'a4'});
   const logoData = await tryLoadLogoDataUrl(config?.logo_url);
@@ -269,10 +270,15 @@ export async function buildOsPdf(
     formatDateTime(os.data_entrada),
   );
 
+  const resolvedAddress =
+    (clientAddress || '').trim() ||
+    (os.observacoes_internas?.match(/Endereço:\s*([^\n]+)/i)?.[1] || '').trim();
+
   const statusLabel = OS_STATUS_META[os.status]?.label || os.status;
   y = drawSectionBox(doc, y, 'Cliente & Atendimento', [
     {label: 'Cliente', value: os.cliente_nome},
     {label: 'Telefone / WhatsApp', value: os.cliente_telefone || 'Não informado'},
+    ...(resolvedAddress ? [{label: 'Endereço', value: resolvedAddress}] : []),
     {
       label: 'Status / Tipo',
       value: `${statusLabel} · ${os.tipo_atendimento === 'AUTORIZADA' ? 'Garantia Autorizada' : 'Particular / Loja'}`,

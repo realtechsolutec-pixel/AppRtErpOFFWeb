@@ -1,5 +1,6 @@
-import React, {useMemo, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {
+  AlertTriangle,
   CheckCircle2,
   Columns3,
   Copy,
@@ -7,6 +8,7 @@ import {
   FileText,
   ImagePlus,
   List,
+  Lock,
   Pencil,
   Plus,
   Printer,
@@ -20,22 +22,30 @@ import type {
   ConfiguracoesOficina,
   Funcionario,
   OrdemServico,
+  OsPrefillDraft,
   OsPrioridade,
   OsStatus,
   PecaEstoque,
   ServicoCatalogo,
+  StatusOsConfig,
   TipoAtendimento,
+  TransacaoFinanceira,
 } from '../types/database';
 import {
   extractErrorMessage,
   formatCurrency,
   formatDate,
   formatMetersNumber,
+  getOsStatusOptions,
+  isOsFinancialStatus,
+  isOsPaidStatus,
   isProductByMeter,
+  normalizeSearchText,
   OS_PRIORIDADE_META,
-  OS_STATUS_META,
+  resolveOsStatusMeta,
   todayIsoDate,
 } from '../lib/formatters';
+import {STATUS_OS_SQL_SCRIPT} from '../lib/statusOsSql';
 import {
   buildOsPdf,
   sharePdfViaWhatsApp,
@@ -55,6 +65,10 @@ interface Props {
   funcionarios: Funcionario[];
   servicos: ServicoCatalogo[];
   pecas?: PecaEstoque[];
+  transacoes?: TransacaoFinanceira[];
+  customStatuses?: StatusOsConfig[];
+  prefillDraft?: OsPrefillDraft | null;
+  onConsumePrefill?: () => void;
   onPrintOs: (os: OrdemServico, kind?: OsDocumentKind) => void;
   onRefresh: () => Promise<void>;
 }
@@ -65,12 +79,30 @@ const KANBAN_COLUMNS: OsStatus[] = [
   'AGUARDANDO_PECA',
   'APROVADA',
   'PRONTA',
-  'ENTREGUE',
-  'FINALIZADO',
+  'AGUARDANDO_PAGAMENTO',
+  'FINALIZADO_AGUARDANDO_PAGAMENTO',
+  'PAGO_RETIRADA_PENDENTE',
+  'FINALIZADO_PAGO_ENTREGUE',
 ];
 
-const FINALIZADO_SQL_FIX = `ALTER TABLE public.ordens_servico DROP CONSTRAINT IF EXISTS ordens_servico_status_check;
-ALTER TABLE public.ordens_servico ADD CONSTRAINT ordens_servico_status_check CHECK (status IN ('ABERTA', 'EM_ANALISE', 'AGUARDANDO_PECA', 'AGUARDANDO_PECA_FABRICA', 'AGUARDANDO_VALIDACAO_FABRICANTE', 'AUDITORIA_FABRICA', 'APROVADA', 'PRONTA', 'ENTREGUE', 'FINALIZADO', 'ABANDONADO'));`;
+const FINALIZADO_SQL_FIX = STATUS_OS_SQL_SCRIPT;
+
+function extractAddressFromObs(obs?: string | null): string {
+  if (!obs) return '';
+  const match = obs.match(/Endereço:\s*([^\n]+)/i);
+  return match ? match[1].trim() : '';
+}
+
+function upsertAddressInObs(obs: string | null | undefined, address: string): string | null {
+  const cleanObs = (obs || '')
+    .split('\n')
+    .filter((line) => !/^Endereço:\s*/i.test(line.trim()))
+    .join('\n')
+    .trim();
+  const cleanAddr = address.trim();
+  if (!cleanAddr) return cleanObs || null;
+  return cleanObs ? `${cleanObs}\nEndereço: ${cleanAddr}` : `Endereço: ${cleanAddr}`;
+}
 
 export const OrdensServicoView: React.FC<Props> = ({
   ownerId,
@@ -83,6 +115,10 @@ export const OrdensServicoView: React.FC<Props> = ({
   funcionarios,
   servicos,
   pecas = [],
+  transacoes = [],
+  customStatuses = [],
+  prefillDraft = null,
+  onConsumePrefill,
   onPrintOs,
   onRefresh,
 }) => {
@@ -94,6 +130,7 @@ export const OrdensServicoView: React.FC<Props> = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<OrdemServico | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmDuplicateOs, setConfirmDuplicateOs] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [sharingId, setSharingId] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<WhatsAppShareResult | null>(null);
@@ -103,11 +140,15 @@ export const OrdensServicoView: React.FC<Props> = ({
   const [modoServico, setModoServico] = useState<'equipamento' | 'servico'>('equipamento');
   const [selectedMaterialId, setSelectedMaterialId] = useState('');
   const [selectedMaterialQty, setSelectedMaterialQty] = useState('1');
+  const modalCardRef = useRef<HTMLDivElement>(null);
 
   // Form states
   const [clienteId, setClienteId] = useState('');
   const [clienteNome, setClienteNome] = useState('');
   const [clienteTelefone, setClienteTelefone] = useState('');
+  const [clienteEndereco, setClienteEndereco] = useState('');
+  const [clientSuggestionsOpen, setClientSuggestionsOpen] = useState(false);
+  const [cadastrarNovoCliente, setCadastrarNovoCliente] = useState(false);
   const [tecnicoId, setTecnicoId] = useState('');
   const [tecnicoNome, setTecnicoNome] = useState('');
   const [tecnicoEmail, setTecnicoEmail] = useState('');
@@ -138,10 +179,95 @@ export const OrdensServicoView: React.FC<Props> = ({
   const [osFabricante, setOsFabricante] = useState('');
   const [lancarFinanceiro, setLancarFinanceiro] = useState(false);
 
+  const linkedFinanceiroIds = useMemo(() => {
+    const set = new Set<string>();
+    transacoes.forEach((t) => {
+      if (t.os_id) set.add(t.os_id);
+    });
+    return set;
+  }, [transacoes]);
+
+  const statusOptions = useMemo(() => getOsStatusOptions(customStatuses), [customStatuses]);
+
+  const isOsLocked = (os: OrdemServico) =>
+    isOsFinancialStatus(os.status, customStatuses) || linkedFinanceiroIds.has(os.id);
+
+  const resolveOsAddress = (os: OrdemServico): string => {
+    const clientMatch = clientes.find(
+      (c) =>
+        c.id === os.cliente_id ||
+        normalizeSearchText(c.nome) === normalizeSearchText(os.cliente_nome),
+    );
+    return (clientMatch?.endereco || extractAddressFromObs(os.observacoes_internas) || '').trim();
+  };
+
+  const autocompleteClientes = useMemo(() => {
+    const q = normalizeSearchText(clienteNome);
+    const digits = clienteNome.replace(/\D/g, '');
+    if (!q && !digits) return clientes.slice(0, 8);
+    return clientes
+      .filter((c) => {
+        const nameMatch = q && normalizeSearchText(c.nome).includes(q);
+        const phoneMatch = digits.length >= 3 && (c.telefone || '').replace(/\D/g, '').includes(digits);
+        return Boolean(nameMatch || phoneMatch);
+      })
+      .slice(0, 8);
+  }, [clientes, clienteNome]);
+
+  const duplicateClientForOs = useMemo(() => {
+    if (clienteId) return [] as Cliente[];
+    const qName = normalizeSearchText(clienteNome);
+    const telDigits = clienteTelefone.replace(/\D/g, '');
+    if (qName.length < 3 && telDigits.length < 8) return [] as Cliente[];
+    return clientes.filter((c) => {
+      const cName = normalizeSearchText(c.nome);
+      const cTel = (c.telefone || '').replace(/\D/g, '');
+      return (qName.length >= 3 && cName === qName) || (telDigits.length >= 8 && cTel === telDigits);
+    });
+  }, [clientes, clienteId, clienteNome, clienteTelefone]);
+
+  const {duplicateOpenOs, duplicateClosedOs} = useMemo(() => {
+    const qName = normalizeSearchText(clienteNome);
+    const qEquip = normalizeSearchText(equipamento);
+    if (!clienteId && qName.length < 3) {
+      return {duplicateOpenOs: [] as OrdemServico[], duplicateClosedOs: [] as OrdemServico[]};
+    }
+
+    const sameClientOs = ordens.filter((o) => {
+      if (editing && o.id === editing.id) return false;
+      const clientMatch =
+        (clienteId && o.cliente_id === clienteId) ||
+        (qName.length >= 3 && normalizeSearchText(o.cliente_nome) === qName);
+      if (!clientMatch) return false;
+      if (
+        qEquip.length >= 2 &&
+        !isOsFinancialStatus(o.status, customStatuses) &&
+        o.status !== 'ABANDONADO'
+      ) {
+        const oEquip = normalizeSearchText(o.equipamento);
+        if (!oEquip.includes(qEquip) && !qEquip.includes(oEquip)) {
+          return true;
+        }
+      }
+      return true;
+    });
+
+    return {
+      duplicateOpenOs: sameClientOs.filter(
+        (o) => !isOsFinancialStatus(o.status, customStatuses) && o.status !== 'ABANDONADO',
+      ),
+      duplicateClosedOs: sameClientOs.filter(
+        (o) => isOsFinancialStatus(o.status, customStatuses) || o.status === 'ABANDONADO',
+      ),
+    };
+  }, [ordens, editing, clienteId, clienteNome, equipamento, customStatuses]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return ordens.filter((os) => {
-      if (statusFilter === 'ATIVAS' && ['ENTREGUE', 'FINALIZADO', 'ABANDONADO'].includes(os.status)) return false;
+      const isClosedOrFinancial =
+        isOsFinancialStatus(os.status, customStatuses) || os.status === 'ABANDONADO';
+      if (statusFilter === 'ATIVAS' && isClosedOrFinancial) return false;
       if (statusFilter !== 'ATIVAS' && statusFilter !== 'TODAS' && os.status !== statusFilter) return false;
       if (tipoFilter !== 'TODOS' && (os.tipo_atendimento || 'LOJA') !== tipoFilter) return false;
       if (!q) return true;
@@ -153,7 +279,7 @@ export const OrdensServicoView: React.FC<Props> = ({
         (os.tecnico_nome || '').toLowerCase().includes(q)
       );
     });
-  }, [ordens, search, statusFilter, tipoFilter]);
+  }, [ordens, search, statusFilter, tipoFilter, customStatuses]);
 
   const computedTotal = useMemo(() => {
     const m = Number(valorMaoObra) || 0;
@@ -167,6 +293,10 @@ export const OrdensServicoView: React.FC<Props> = ({
     setClienteId('');
     setClienteNome('');
     setClienteTelefone('');
+    setClienteEndereco('');
+    setClientSuggestionsOpen(false);
+    setCadastrarNovoCliente(false);
+    setConfirmDuplicateOs(false);
     setTecnicoId('');
     setTecnicoNome('');
     setTecnicoEmail('');
@@ -201,11 +331,60 @@ export const OrdensServicoView: React.FC<Props> = ({
     setModalOpen(true);
   };
 
+  useEffect(() => {
+    if (!prefillDraft) return;
+    setEditing(null);
+    setClienteId(prefillDraft.cliente_id || '');
+    setClienteNome(prefillDraft.cliente_nome || '');
+    setClienteTelefone(prefillDraft.cliente_telefone || '');
+    setClienteEndereco(prefillDraft.endereco || '');
+    setClientSuggestionsOpen(false);
+    setCadastrarNovoCliente(false);
+    setConfirmDuplicateOs(false);
+    setTecnicoId('');
+    setTecnicoNome('');
+    setTecnicoEmail('');
+    setComissaoPct('0');
+    setCategoriaEquip(config?.categorias_equipamento?.[0] || 'Eletrônica Geral');
+    setEquipamento(prefillDraft.equipamento || '');
+    setMarcaModelo('');
+    setNumeroSerie('');
+    setAcessorios('');
+    setDefeitoRelatado(prefillDraft.defeito_relatado || '');
+    setDiagnosticoTecnico('');
+    setPecasUtilizadas(prefillDraft.pecas_utilizadas || '');
+    setObservacoesProduto('');
+    setFotosUrls([]);
+    setStatus('ABERTA');
+    setPrioridade(prefillDraft.prioridade || 'NORMAL');
+    setValorMaoObra('0');
+    setValorPecas('0');
+    setDesconto('0');
+    setGarantiaDias(String(config?.garantia_padrao_dias ?? 90));
+    setTipoAtendimento('LOJA');
+    setMarcaAutorizada(config?.marcas_autorizadas?.[0] || '');
+    setNumeroNf('');
+    setDataCompraNf('');
+    setLojaCompra('');
+    setOsFabricante('');
+    setLancarFinanceiro(false);
+    setModoServico('servico');
+    setSelectedMaterialId('');
+    setSelectedMaterialQty('1');
+    setError(null);
+    setModalOpen(true);
+    onConsumePrefill?.();
+  }, [prefillDraft, config, onConsumePrefill]);
+
   const openEdit = (os: OrdemServico) => {
     setEditing(os);
     setClienteId(os.cliente_id || '');
     setClienteNome(os.cliente_nome);
     setClienteTelefone(os.cliente_telefone || '');
+    setClienteEndereco(resolveOsAddress(os));
+    setClientSuggestionsOpen(false);
+    setCadastrarNovoCliente(false);
+    setConfirmDuplicateOs(false);
     setTecnicoId(os.tecnico_id || '');
     setTecnicoNome(os.tecnico_nome || '');
     setTecnicoEmail(os.tecnico_email || '');
@@ -232,7 +411,7 @@ export const OrdensServicoView: React.FC<Props> = ({
     setDataCompraNf(os.data_compra_nf || '');
     setLojaCompra(os.loja_revendedora || '');
     setOsFabricante(os.numero_os_fabricante || '');
-    setLancarFinanceiro(false);
+    setLancarFinanceiro(linkedFinanceiroIds.has(os.id));
     setSelectedMaterialId('');
     setSelectedMaterialQty('1');
     setModoServico(
@@ -281,7 +460,7 @@ export const OrdensServicoView: React.FC<Props> = ({
     setError(null);
     setShareFeedback(null);
     try {
-      const {doc, fileName, message} = await buildOsPdf(os, config, kind);
+      const {doc, fileName, message} = await buildOsPdf(os, config, kind, resolveOsAddress(os));
       const result = await sharePdfViaWhatsApp({
         doc,
         fileName,
@@ -300,10 +479,37 @@ export const OrdensServicoView: React.FC<Props> = ({
 
   const handleClienteSelect = (id: string) => {
     setClienteId(id);
+    setConfirmDuplicateOs(false);
     const found = clientes.find((c) => c.id === id);
     if (found) {
       setClienteNome(found.nome || '');
       setClienteTelefone(found.telefone || '');
+      setClienteEndereco(found.endereco || '');
+      setClientSuggestionsOpen(false);
+    }
+  };
+
+  const handleClienteNameChange = (val: string) => {
+    setClienteNome(val);
+    setConfirmDuplicateOs(false);
+    const normVal = normalizeSearchText(val);
+    if (!normVal) {
+      setClienteId('');
+      setClientSuggestionsOpen(false);
+      return;
+    }
+
+    setClientSuggestionsOpen(true);
+    const exactMatch = clientes.find((c) => normalizeSearchText(c.nome) === normVal);
+    if (exactMatch) {
+      setClienteId(exactMatch.id);
+      setClienteTelefone(exactMatch.telefone || '');
+      setClienteEndereco(exactMatch.endereco || '');
+    } else if (clienteId) {
+      const currentSelected = clientes.find((c) => c.id === clienteId);
+      if (!currentSelected || normalizeSearchText(currentSelected.nome) !== normVal) {
+        setClienteId('');
+      }
     }
   };
 
@@ -339,9 +545,57 @@ export const OrdensServicoView: React.FC<Props> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!editing && (duplicateOpenOs.length > 0 || duplicateClosedOs.length > 0) && !confirmDuplicateOs) {
+      setConfirmDuplicateOs(true);
+      modalCardRef.current?.scrollTo({top: 0, behavior: 'smooth'});
+      return;
+    }
+
     setSaving(true);
     setError(null);
     try {
+      const editingLocked = editing ? isOsLocked(editing) : false;
+      const effectiveStatus = editingLocked && editing ? editing.status : status || 'ABERTA';
+
+      let effectiveClienteId = clienteId || null;
+      const cleanNome = clienteNome.trim() || 'Cliente Avulso';
+      const cleanTel = clienteTelefone.trim();
+      const cleanAddr = clienteEndereco.trim();
+
+      if (effectiveClienteId) {
+        const existingCli = clientes.find((c) => c.id === effectiveClienteId);
+        if (
+          existingCli &&
+          ((cleanAddr && cleanAddr !== (existingCli.endereco || '').trim()) ||
+            (cleanTel && cleanTel !== (existingCli.telefone || '').trim()))
+        ) {
+          await supabase
+            .from('clientes')
+            .update({
+              endereco: cleanAddr || existingCli.endereco || null,
+              telefone: cleanTel || existingCli.telefone || '',
+            })
+            .eq('id', effectiveClienteId);
+        }
+      } else if (!editing && cadastrarNovoCliente && clienteNome.trim()) {
+        const {data: newCli, error: cliErr} = await supabase
+          .from('clientes')
+          .insert({
+            user_id: ownerId,
+            nome: cleanNome,
+            tipo: 'PF',
+            documento: null,
+            telefone: cleanTel,
+            email: null,
+            endereco: cleanAddr || null,
+            observacoes: null,
+          })
+          .select('id')
+          .single();
+        if (cliErr) throw cliErr;
+        effectiveClienteId = newCli.id;
+      }
+
       const nextNum =
         editing?.numero_os ??
         (ordens.length > 0 ? Math.max(...ordens.map((o) => o.numero_os)) + 1 : 1001);
@@ -350,9 +604,9 @@ export const OrdensServicoView: React.FC<Props> = ({
       const payload = {
         user_id: ownerId,
         numero_os: nextNum,
-        cliente_id: clienteId || null,
-        cliente_nome: clienteNome.trim() || 'Cliente Avulso',
-        cliente_telefone: clienteTelefone.trim() || null,
+        cliente_id: effectiveClienteId,
+        cliente_nome: cleanNome,
+        cliente_telefone: cleanTel || null,
         tecnico_id: tecnicoId || null,
         tecnico_nome: tecnicoNome.trim() || '',
         tecnico_email: tecnicoEmail.trim() || '',
@@ -367,8 +621,9 @@ export const OrdensServicoView: React.FC<Props> = ({
         diagnostico_tecnico: diagnosticoTecnico.trim() || null,
         pecas_utilizadas: pecasUtilizadas.trim() || null,
         observacoes_produto: observacoesProduto.trim() || '',
+        observacoes_internas: upsertAddressInObs(editing?.observacoes_internas, cleanAddr),
         fotos_urls: Array.isArray(fotosUrls) ? fotosUrls : [],
-        status: status || 'ABERTA',
+        status: effectiveStatus,
         prioridade: prioridade || 'NORMAL',
         valor_mao_obra: Math.max(0, Number(valorMaoObra) || 0),
         valor_pecas: Math.max(0, Number(valorPecas) || 0),
@@ -376,10 +631,9 @@ export const OrdensServicoView: React.FC<Props> = ({
         valor_total: computedTotal,
         garantia_dias: Number.isFinite(parsedGarantia) ? Math.max(0, parsedGarantia) : 90,
         data_entrada: editing?.data_entrada || new Date().toISOString(),
-        data_saida:
-          status === 'ENTREGUE' || status === 'FINALIZADO'
-            ? editing?.data_saida || new Date().toISOString()
-            : editing?.data_saida || null,
+        data_saida: isOsFinancialStatus(effectiveStatus, customStatuses)
+          ? editing?.data_saida || new Date().toISOString()
+          : editing?.data_saida || null,
         tipo_atendimento: tipoAtendimento || 'LOJA',
         marca_autorizada: tipoAtendimento === 'AUTORIZADA' ? marcaAutorizada.trim() || null : null,
         numero_nota_fiscal: tipoAtendimento === 'AUTORIZADA' ? numeroNf.trim() || null : null,
@@ -405,8 +659,15 @@ export const OrdensServicoView: React.FC<Props> = ({
         savedOsId = inserted.id;
       }
 
-      const isConcludedPaid = status === 'ENTREGUE' || status === 'FINALIZADO';
-      if (isAdmin && (lancarFinanceiro || status === 'FINALIZADO') && computedTotal > 0 && savedOsId) {
+      const isFinancialTarget = isOsFinancialStatus(effectiveStatus, customStatuses);
+      const isPaidTarget = isOsPaidStatus(effectiveStatus);
+      if (
+        !editingLocked &&
+        isAdmin &&
+        (lancarFinanceiro || isFinancialTarget) &&
+        computedTotal > 0 &&
+        savedOsId
+      ) {
         const {data: existingFin} = await supabase
           .from('transacoes_financeiras')
           .select('id, status')
@@ -420,8 +681,8 @@ export const OrdensServicoView: React.FC<Props> = ({
             .from('transacoes_financeiras')
             .update({
               valor: computedTotal,
-              status: isConcludedPaid ? 'PAGO' : existingFin.status,
-              data_pagamento: isConcludedPaid ? todayIsoDate() : null,
+              status: isPaidTarget ? 'PAGO' : 'PENDENTE',
+              data_pagamento: isPaidTarget ? todayIsoDate() : null,
             })
             .eq('id', existingFin.id);
           if (finUpErr) throw finUpErr;
@@ -429,20 +690,17 @@ export const OrdensServicoView: React.FC<Props> = ({
           const {error: finInErr} = await supabase.from('transacoes_financeiras').insert({
             user_id: ownerId,
             os_id: savedOsId,
-            descricao: `OS #${nextNum} - ${clienteNome.trim()}`,
+            descricao: `OS #${nextNum} - ${cleanNome}`,
             categoria: 'Serviços / Reparo',
             tipo: 'RECEBER',
             escopo: 'LOJA',
-            status: isConcludedPaid ? 'PAGO' : 'PENDENTE',
+            status: isPaidTarget ? 'PAGO' : 'PENDENTE',
             valor: computedTotal,
             forma_pagamento: 'PIX',
             data_vencimento: todayIsoDate(),
-            data_pagamento: isConcludedPaid ? todayIsoDate() : null,
+            data_pagamento: isPaidTarget ? todayIsoDate() : null,
             is_conta_fixa: false,
-            observacoes:
-              status === 'FINALIZADO'
-                ? `OS #${nextNum} finalizada (cliente recolheu e pagou)`
-                : `Lançamento vinculado à OS #${nextNum}`,
+            observacoes: `Lançamento vinculado à OS #${nextNum} (${resolveOsStatusMeta(effectiveStatus, customStatuses).label})`,
           });
           if (finInErr) throw finInErr;
         }
@@ -456,31 +714,39 @@ export const OrdensServicoView: React.FC<Props> = ({
       if (anyErr?.code === '23514' || anyErr?.message?.includes('ordens_servico_status_check')) {
         setNeedsStatusSqlUpdate(true);
         setError(
-          'Seu banco Supabase ainda usa a restrição antiga sem o status FINALIZADO. Execute o comando SQL exibido abaixo no SQL Editor do Supabase para liberar.',
+          'Seu banco Supabase ainda usa a restrição antiga de status. Execute o script SQL exibido abaixo no SQL Editor do Supabase para liberar todos os status.',
         );
       } else {
         setError(extractErrorMessage(err));
       }
+      modalCardRef.current?.scrollTo({top: 0, behavior: 'smooth'});
     } finally {
       setSaving(false);
     }
   };
 
   const handleQuickStatus = async (os: OrdemServico, nextStatus: OsStatus) => {
+    if (isOsLocked(os)) {
+      setError(
+        `A OS #${os.numero_os} está bloqueada (lançada no financeiro, entregue ou concluída). Altere o status exclusivamente na aba Financeiro.`,
+      );
+      return;
+    }
     setError(null);
     setNeedsStatusSqlUpdate(false);
     try {
-      const isConcluded = nextStatus === 'ENTREGUE' || nextStatus === 'FINALIZADO';
+      const isFinancialTarget = isOsFinancialStatus(nextStatus, customStatuses);
+      const isPaidTarget = isOsPaidStatus(nextStatus);
       const {error: upErr} = await supabase
         .from('ordens_servico')
         .update({
           status: nextStatus,
-          data_saida: isConcluded ? os.data_saida || new Date().toISOString() : os.data_saida,
+          data_saida: isFinancialTarget ? os.data_saida || new Date().toISOString() : os.data_saida,
         })
         .eq('id', os.id);
       if (upErr) throw upErr;
 
-      if (isAdmin && nextStatus === 'FINALIZADO' && Number(os.valor_total || 0) > 0) {
+      if (isAdmin && isFinancialTarget && Number(os.valor_total || 0) > 0) {
         const {data: existingFin} = await supabase
           .from('transacoes_financeiras')
           .select('id')
@@ -493,8 +759,8 @@ export const OrdensServicoView: React.FC<Props> = ({
           const {error: finUpErr} = await supabase
             .from('transacoes_financeiras')
             .update({
-              status: 'PAGO',
-              data_pagamento: todayIsoDate(),
+              status: isPaidTarget ? 'PAGO' : 'PENDENTE',
+              data_pagamento: isPaidTarget ? todayIsoDate() : null,
               valor: Number(os.valor_total || 0),
             })
             .eq('id', existingFin.id);
@@ -507,13 +773,13 @@ export const OrdensServicoView: React.FC<Props> = ({
             categoria: 'Serviços / Reparo',
             tipo: 'RECEBER',
             escopo: 'LOJA',
-            status: 'PAGO',
+            status: isPaidTarget ? 'PAGO' : 'PENDENTE',
             valor: Number(os.valor_total || 0),
             forma_pagamento: 'PIX',
             data_vencimento: todayIsoDate(),
-            data_pagamento: todayIsoDate(),
+            data_pagamento: isPaidTarget ? todayIsoDate() : null,
             is_conta_fixa: false,
-            observacoes: `OS #${os.numero_os} finalizada (cliente recolheu e pagou)`,
+            observacoes: `Lançamento vinculado à OS #${os.numero_os} (${resolveOsStatusMeta(nextStatus, customStatuses).label})`,
           });
           if (finInErr) throw finInErr;
         }
@@ -525,7 +791,7 @@ export const OrdensServicoView: React.FC<Props> = ({
       if (anyErr?.code === '23514' || anyErr?.message?.includes('ordens_servico_status_check')) {
         setNeedsStatusSqlUpdate(true);
         setError(
-          'Seu banco Supabase ainda usa a restrição antiga sem o status FINALIZADO. Execute o comando SQL exibido abaixo no SQL Editor do Supabase para liberar.',
+          'Seu banco Supabase ainda usa a restrição antiga de status. Execute o script SQL exibido abaixo no SQL Editor do Supabase para liberar todos os status.',
         );
       } else {
         setError(extractErrorMessage(err));
@@ -575,9 +841,9 @@ export const OrdensServicoView: React.FC<Props> = ({
           >
             <option value="ATIVAS">Ativas (Em aberto)</option>
             <option value="TODAS">Todas as OS</option>
-            {Object.entries(OS_STATUS_META).map(([key, val]) => (
-              <option key={key} value={key}>
-                {val.label}
+            {statusOptions.map((opt) => (
+              <option key={opt.codigo} value={opt.codigo}>
+                {opt.nome}
               </option>
             ))}
           </select>
@@ -721,114 +987,138 @@ export const OrdensServicoView: React.FC<Props> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-blue-50 dark:divide-zinc-800 text-sm">
-                  {filtered.map((os) => (
-                    <tr key={os.id} className="hover:bg-blue-50/40 dark:hover:bg-zinc-800/40">
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <p className="font-mono font-bold text-blue-700 dark:text-blue-400">
-                          #{os.numero_os}
-                        </p>
-                        <p className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
-                          {formatDate(os.data_entrada)}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 min-w-[200px]">
-                        <p className="font-medium text-zinc-900 dark:text-white truncate">
-                          {os.cliente_nome}
-                        </p>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
-                          {os.equipamento}
-                          {os.marca_modelo ? ` · ${os.marca_modelo}` : ''}
-                          {os.tipo_atendimento === 'AUTORIZADA' ? ` · Autorizada (${os.marca_autorizada || ''})` : ''}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 hidden md:table-cell text-xs text-zinc-600 dark:text-zinc-300">
-                        <p>{os.tecnico_nome || 'Não atribuído'}</p>
-                        <p className={OS_PRIORIDADE_META[os.prioridade]?.className}>
-                          Prioridade: {OS_PRIORIDADE_META[os.prioridade]?.label}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <select
-                          value={os.status}
-                          disabled={isBlocked}
-                          onChange={(e) => handleQuickStatus(os, e.target.value as OsStatus)}
-                          className={`rounded-md border px-2 py-1 text-xs font-medium cursor-pointer ${
-                            OS_STATUS_META[os.status]?.colorClass || ''
-                          }`}
-                        >
-                          {Object.entries(OS_STATUS_META).map(([k, v]) => (
-                            <option key={k} value={k} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
-                              {v.shortLabel}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-zinc-900 dark:text-white whitespace-nowrap">
-                        {formatCurrency(os.valor_total)}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        {os.status !== 'FINALIZADO' && os.status !== 'ABANDONADO' && (
+                  {filtered.map((os) => {
+                    const locked = isOsLocked(os);
+                    return (
+                      <tr key={os.id} className="hover:bg-blue-50/40 dark:hover:bg-zinc-800/40">
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-mono font-bold text-blue-700 dark:text-blue-400">
+                              #{os.numero_os}
+                            </p>
+                            {locked && (
+                              <span title="Status e financeiro controlados pela aba Financeiro">
+                                <Lock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-mono tabular-nums text-zinc-500 dark:text-zinc-400">
+                            {formatDate(os.data_entrada)}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 min-w-[200px]">
+                          <p className="font-medium text-zinc-900 dark:text-white truncate">
+                            {os.cliente_nome}
+                          </p>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                            {os.equipamento}
+                            {os.marca_modelo ? ` · ${os.marca_modelo}` : ''}
+                            {os.tipo_atendimento === 'AUTORIZADA' ? ` · Autorizada (${os.marca_autorizada || ''})` : ''}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 hidden md:table-cell text-xs text-zinc-600 dark:text-zinc-300">
+                          <p>{os.tecnico_nome || 'Não atribuído'}</p>
+                          <p className={OS_PRIORIDADE_META[os.prioridade]?.className}>
+                            Prioridade: {OS_PRIORIDADE_META[os.prioridade]?.label}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4">
+                          <select
+                            value={os.status}
+                            disabled={isBlocked || locked}
+                            onChange={(e) => handleQuickStatus(os, e.target.value as OsStatus)}
+                            title={
+                              locked
+                                ? 'Status bloqueado — OS lançada no financeiro ou entregue/concluída. Altere somente pelo Financeiro.'
+                                : 'Alterar status da OS'
+                            }
+                            className={`rounded-md border px-2 py-1 text-xs font-medium ${
+                              locked ? 'opacity-65 cursor-not-allowed' : 'cursor-pointer'
+                            } ${resolveOsStatusMeta(os.status, customStatuses).colorClass}`}
+                          >
+                            {statusOptions.map((opt) => (
+                              <option key={opt.codigo} value={opt.codigo} className="bg-white dark:bg-zinc-900 text-zinc-900 dark:text-white">
+                                {opt.nome}
+                              </option>
+                            ))}
+                            {!statusOptions.some((o) => o.codigo === os.status) && (
+                              <option value={os.status}>{os.status}</option>
+                            )}
+                          </select>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-zinc-900 dark:text-white whitespace-nowrap">
+                          {formatCurrency(os.valor_total)}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
                           <button
                             type="button"
-                            onClick={() => handleQuickStatus(os, 'FINALIZADO')}
-                            disabled={isBlocked}
-                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 cursor-pointer mr-1"
-                            title="Finalizar OS (Cliente recolheu e pagou)"
+                            onClick={() => handleQuickStatus(os, 'FINALIZADO_PAGO_ENTREGUE')}
+                            disabled={isBlocked || locked || os.status === 'ABANDONADO'}
+                            className={`p-1.5 rounded-lg mr-1 ${
+                              locked || os.status === 'ABANDONADO'
+                                ? 'text-zinc-400 dark:text-zinc-600 opacity-40 cursor-not-allowed'
+                                : 'text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 disabled:opacity-40 cursor-pointer'
+                            }`}
+                            title={
+                              locked
+                                ? 'Lançamento financeiro e finalização desativados — altere somente pelo Financeiro'
+                                : 'Marcar como Finalizado, pago, entregue e lançar no Financeiro'
+                            }
                           >
                             <CheckCircle2 className="w-4 h-4" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={sharingId === os.id}
-                          onClick={() =>
-                            handleShareOsPdf(
-                              os,
-                              os.status === 'FINALIZADO' || os.status === 'ENTREGUE' ? 'nota_servico' : 'os',
-                            )
-                          }
-                          className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 cursor-pointer"
-                          title="Enviar PDF da OS / Nota de Serviço via WhatsApp"
-                        >
-                          <Share2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onPrintOs(os, 'nota_servico')}
-                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer ml-1"
-                          title="Nota de Serviço (PDF / Impressão)"
-                        >
-                          <FileText className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onPrintOs(os, 'os')}
-                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer ml-1"
-                          title="Imprimir OS A4 ou 80mm"
-                        >
-                          <Printer className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openEdit(os)}
-                          disabled={isBlocked}
-                          className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer ml-1"
-                          title="Editar OS"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(os)}
-                          disabled={isBlocked}
-                          className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer ml-1"
-                          title="Excluir OS"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                          <button
+                            type="button"
+                            disabled={sharingId === os.id}
+                            onClick={() =>
+                              handleShareOsPdf(
+                                os,
+                                isOsFinancialStatus(os.status, customStatuses) ? 'nota_servico' : 'os',
+                              )
+                            }
+                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 cursor-pointer"
+                            title="Enviar PDF da OS / Nota de Serviço via WhatsApp"
+                          >
+                            <Share2 className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPrintOs(os, 'nota_servico')}
+                            className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer ml-1"
+                            title="Nota de Serviço (PDF / Impressão)"
+                          >
+                            <FileText className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onPrintOs(os, 'os')}
+                            className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer ml-1"
+                            title="Imprimir OS A4 ou 80mm"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEdit(os)}
+                            disabled={isBlocked}
+                            className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer ml-1"
+                            title="Editar OS"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(os)}
+                            disabled={isBlocked}
+                            className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer ml-1"
+                            title="Excluir OS"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -844,9 +1134,9 @@ export const OrdensServicoView: React.FC<Props> = ({
                 key={colStatus}
                 className="w-72 shrink-0 rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-blue-50/70 dark:bg-zinc-900/60 p-3 flex flex-col gap-3"
               >
-                <div className="flex items-center justify-between px-1.5 py-1 rounded-lg bg-blue-600 text-white">
-                  <span className="text-xs font-semibold">
-                    {OS_STATUS_META[colStatus].shortLabel}
+                <div className="flex items-center justify-between px-2 py-1.5 rounded-lg bg-blue-600 text-white">
+                  <span className="text-xs font-semibold truncate">
+                    {resolveOsStatusMeta(colStatus, customStatuses).shortLabel}
                   </span>
                   <span className="text-xs font-mono tabular-nums font-bold text-blue-100">
                     {colItems.length}
@@ -888,7 +1178,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                               e.stopPropagation();
                               handleShareOsPdf(
                                 os,
-                                os.status === 'FINALIZADO' || os.status === 'ENTREGUE' ? 'nota_servico' : 'os',
+                                isOsFinancialStatus(os.status, customStatuses) ? 'nota_servico' : 'os',
                               );
                             }}
                             className="p-1 rounded text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
@@ -921,7 +1211,10 @@ export const OrdensServicoView: React.FC<Props> = ({
       {/* OS Create / Edit Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl my-8 max-h-[90vh] overflow-y-auto">
+          <div
+            ref={modalCardRef}
+            className="w-full max-w-3xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl my-8 max-h-[90vh] overflow-y-auto"
+          >
             <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
               <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
                 {editing ? `Editar OS #${editing.numero_os}` : 'Nova Ordem de Serviço'}
@@ -934,6 +1227,15 @@ export const OrdensServicoView: React.FC<Props> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {editing && isOsLocked(editing) && (
+              <div className="mt-4 rounded-lg border border-blue-700/70 bg-zinc-950 p-3 text-xs text-white flex items-start gap-2">
+                <Lock className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+                <span>
+                  Esta OS já foi lançada no financeiro ou marcada como Entregue/Finalizada. O <strong className="text-blue-300">Status da OS</strong> e o <strong className="text-blue-300">Lançamento Financeiro</strong> estão bloqueados e só podem ser alterados na aba <strong className="text-blue-300">Financeiro</strong>.
+                </span>
+              </div>
+            )}
 
             {error && (
               <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-700 dark:text-red-300 space-y-2">
@@ -960,6 +1262,46 @@ export const OrdensServicoView: React.FC<Props> = ({
               </div>
             )}
 
+            {!editing && (duplicateOpenOs.length > 0 || duplicateClosedOs.length > 0) && (
+              <div className="mt-4 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+                {duplicateOpenOs.length > 0 && (
+                  <div>
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>Aviso de duplicidade: OS Aberta encontrada ({duplicateOpenOs.length})</span>
+                    </div>
+                    <ul className="pl-5 list-disc mt-1 space-y-0.5">
+                      {duplicateOpenOs.slice(0, 3).map((dup) => (
+                        <li key={dup.id}>
+                          <strong>OS #{dup.numero_os}</strong> — {dup.equipamento} ({resolveOsStatusMeta(dup.status, customStatuses).shortLabel} · {formatDate(dup.data_entrada)})
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {duplicateClosedOs.length > 0 && (
+                  <div>
+                    <div className="flex items-center gap-1.5 font-semibold">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>Aviso de duplicidade: OS Fechada encontrada ({duplicateClosedOs.length})</span>
+                    </div>
+                    <ul className="pl-5 list-disc mt-1 space-y-0.5">
+                      {duplicateClosedOs.slice(0, 3).map((dup) => (
+                        <li key={dup.id}>
+                          <strong>OS #{dup.numero_os}</strong> — {dup.equipamento} ({resolveOsStatusMeta(dup.status, customStatuses).shortLabel} · {formatDate(dup.data_entrada)})
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {confirmDuplicateOs && (
+                  <p className="font-semibold text-amber-800 dark:text-amber-300">
+                    Já existe OS para este cliente/equipamento. Clique em &quot;Confirmar e Criar OS Mesmo Assim&quot; para salvar.
+                  </p>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleSave} className="mt-4 space-y-4">
               {/* Tipo de atendimento & Status */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -978,18 +1320,22 @@ export const OrdensServicoView: React.FC<Props> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Status
+                    Status {editing && isOsLocked(editing) ? '(Bloqueado — altere no Financeiro)' : ''}
                   </label>
                   <select
                     value={status}
+                    disabled={Boolean(editing && isOsLocked(editing))}
                     onChange={(e) => setStatus(e.target.value as OsStatus)}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white disabled:opacity-60 disabled:cursor-not-allowed"
                   >
-                    {Object.entries(OS_STATUS_META).map(([k, v]) => (
-                      <option key={k} value={k}>
-                        {v.label}
+                    {statusOptions.map((opt) => (
+                      <option key={opt.codigo} value={opt.codigo}>
+                        {opt.nome}
                       </option>
                     ))}
+                    {status && !statusOptions.some((o) => o.codigo === status) && (
+                      <option value={status}>{status}</option>
+                    )}
                   </select>
                 </div>
                 <div>
@@ -1009,48 +1355,126 @@ export const OrdensServicoView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Cliente */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Selecionar Cliente Cadastrado
-                  </label>
-                  <select
-                    value={clienteId}
-                    onChange={(e) => handleClienteSelect(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                  >
-                    <option value="">Avulso / Digitar manualmente</option>
-                    {clientes.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.nome}
-                      </option>
-                    ))}
-                  </select>
+              {/* Cliente com Autocomplete & Endereço */}
+              <div className="rounded-xl border border-blue-200/70 dark:border-zinc-800 bg-blue-50/30 dark:bg-zinc-950/40 p-3.5 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Selecionar Cliente Cadastrado
+                    </label>
+                    <select
+                      value={clienteId}
+                      onChange={(e) => handleClienteSelect(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    >
+                      <option value="">Avulso / Digitar manualmente</option>
+                      {clientes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.nome}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="relative">
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Nome do Cliente (Busca Automática) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={clienteNome}
+                      onFocus={() => {
+                        if (autocompleteClientes.length > 0) setClientSuggestionsOpen(true);
+                      }}
+                      onBlur={() => {
+                        window.setTimeout(() => setClientSuggestionsOpen(false), 180);
+                      }}
+                      onChange={(e) => handleClienteNameChange(e.target.value)}
+                      placeholder="Digite o nome para preencher automático..."
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    />
+                    {clientSuggestionsOpen && autocompleteClientes.length > 0 && (
+                      <div className="absolute z-30 left-0 right-0 mt-1 max-h-52 overflow-y-auto rounded-xl border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-lg divide-y divide-blue-50 dark:divide-zinc-800">
+                        {autocompleteClientes.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onMouseDown={(ev) => {
+                              ev.preventDefault();
+                              handleClienteSelect(c.id);
+                            }}
+                            className="w-full text-left px-3 py-2 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
+                          >
+                            <p className="text-xs font-semibold text-zinc-900 dark:text-white truncate">
+                              {c.nome}
+                            </p>
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
+                              {c.telefone || 'Sem telefone'}
+                              {c.endereco ? ` · ${c.endereco}` : ''}
+                            </p>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Telefone do Cliente
+                    </label>
+                    <input
+                      type="text"
+                      value={clienteTelefone}
+                      onChange={(e) => setClienteTelefone(e.target.value)}
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    />
+                  </div>
                 </div>
+
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Nome do Cliente *
+                    Endereço do Cliente
                   </label>
                   <input
                     type="text"
-                    required
-                    value={clienteNome}
-                    onChange={(e) => setClienteNome(e.target.value)}
+                    value={clienteEndereco}
+                    onChange={(e) => setClienteEndereco(e.target.value)}
+                    placeholder="Rua, número, bairro, cidade (preenchido automático ou cadastrado aqui)"
                     className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Telefone do Cliente
+
+                {duplicateClientForOs.length > 0 && (
+                  <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-2.5 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>
+                        Cliente já cadastrado: <strong>{duplicateClientForOs[0].nome}</strong>
+                        {duplicateClientForOs[0].telefone ? ` (${duplicateClientForOs[0].telefone})` : ''}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleClienteSelect(duplicateClientForOs[0].id)}
+                      className="rounded-md bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                    >
+                      Vincular Cadastro Existente
+                    </button>
+                  </div>
+                )}
+
+                {!editing && !clienteId && duplicateClientForOs.length === 0 && clienteNome.trim() && (
+                  <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cadastrarNovoCliente}
+                      onChange={(e) => setCadastrarNovoCliente(e.target.checked)}
+                      className="rounded border-zinc-300 text-blue-600"
+                    />
+                    <span>Cadastrar também este cliente e endereço na lista de Clientes</span>
                   </label>
-                  <input
-                    type="text"
-                    value={clienteTelefone}
-                    onChange={(e) => setClienteTelefone(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                  />
-                </div>
+                )}
               </div>
 
               {/* Técnico & Comissão */}
@@ -1465,14 +1889,22 @@ export const OrdensServicoView: React.FC<Props> = ({
               </div>
 
               {isAdmin && (
-                <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <label
+                  className={`flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 ${
+                    editing && isOsLocked(editing) ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                  }`}
+                >
                   <input
                     type="checkbox"
+                    disabled={Boolean(editing && isOsLocked(editing))}
                     checked={lancarFinanceiro}
                     onChange={(e) => setLancarFinanceiro(e.target.checked)}
                     className="rounded border-zinc-300 text-blue-600"
                   />
-                  <span>Lançar automaticamente no Financeiro (Contas a Receber da Loja) ao salvar</span>
+                  <span>
+                    Lançar automaticamente no Financeiro (Contas a Receber da Loja) ao salvar
+                    {editing && isOsLocked(editing) ? ' (Bloqueado — altere pelo Financeiro)' : ''}
+                  </span>
                 </label>
               )}
 
@@ -1487,9 +1919,19 @@ export const OrdensServicoView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                  className={`px-5 py-2 rounded-lg disabled:opacity-50 text-xs font-semibold text-white cursor-pointer ${
+                    confirmDuplicateOs
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
                 >
-                  {saving ? 'Salvando...' : editing ? 'Atualizar OS' : 'Criar Ordem de Serviço'}
+                  {saving
+                    ? 'Salvando...'
+                    : confirmDuplicateOs
+                      ? 'Confirmar e Criar OS Mesmo Assim'
+                      : editing
+                        ? 'Atualizar OS'
+                        : 'Criar Ordem de Serviço'}
                 </button>
               </div>
             </form>

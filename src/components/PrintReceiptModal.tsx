@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  Cliente,
   ConfiguracoesOficina,
   OrdemServico,
   PecaEstoque,
@@ -37,6 +38,7 @@ import {
 interface Props {
   config: ConfiguracoesOficina | null;
   pecas?: PecaEstoque[];
+  clientes?: Cliente[];
   os?: OrdemServico | null;
   venda?: Venda | null;
   transacao?: TransacaoFinanceira | null;
@@ -48,6 +50,7 @@ interface Props {
 export const PrintReceiptModal: React.FC<Props> = ({
   config,
   pecas = [],
+  clientes = [],
   os,
   venda,
   transacao,
@@ -96,13 +99,25 @@ export const PrintReceiptModal: React.FC<Props> = ({
       ? `Nota de Venda #${venda.numero_venda}`
       : `Nota de Serviço #${transacao?.id.slice(0, 6).toUpperCase()}`;
 
+  const resolvedClientAddress = effectiveOs
+    ? (
+        clientes.find(
+          (c) =>
+            c.id === effectiveOs.cliente_id ||
+            c.nome.trim().toLowerCase() === effectiveOs.cliente_nome.trim().toLowerCase(),
+        )?.endereco ||
+        effectiveOs.observacoes_internas?.match(/Endereço:\s*([^\n]+)/i)?.[1] ||
+        ''
+      ).trim()
+    : '';
+
   const handlePrint = () => {
     window.print();
   };
 
   const generateCurrentPdf = async () => {
     if (effectiveOs) {
-      return buildOsPdf(effectiveOs, config, activeOsKind);
+      return buildOsPdf(effectiveOs, config, activeOsKind, resolvedClientAddress);
     }
     if (venda) {
       return buildVendaPdf(venda, config, pecas);
@@ -336,6 +351,7 @@ export const PrintReceiptModal: React.FC<Props> = ({
                     <p className="font-bold uppercase text-[10px] text-neutral-600">Dados do Cliente</p>
                     <p className="font-semibold text-sm">{effectiveOs.cliente_nome}</p>
                     <p>Telefone: {effectiveOs.cliente_telefone || 'Não informado'}</p>
+                    {resolvedClientAddress && <p>Endereço: {resolvedClientAddress}</p>}
                   </div>
                   <div>
                     <p className="font-bold uppercase text-[10px] text-neutral-600">Atendimento & Situação</p>

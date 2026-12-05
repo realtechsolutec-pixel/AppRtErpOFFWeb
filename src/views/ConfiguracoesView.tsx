@@ -1,7 +1,33 @@
-import React, {useEffect, useState} from 'react';
-import {CheckCircle2, ExternalLink, ImagePlus, ShieldCheck, Store} from 'lucide-react';
-import type {AssinaturaSaas, ConfiguracoesOficina} from '../types/database';
-import {extractErrorMessage, formatCurrency, formatDate} from '../lib/formatters';
+import React, {useEffect, useMemo, useState} from 'react';
+import {
+  CheckCircle2,
+  Copy,
+  Database,
+  ExternalLink,
+  ImagePlus,
+  ListChecks,
+  Pencil,
+  Plus,
+  ShieldCheck,
+  Store,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type {
+  AssinaturaSaas,
+  ConfiguracoesOficina,
+  StatusOsCategoria,
+  StatusOsConfig,
+} from '../types/database';
+import {
+  buildStatusCodeFromName,
+  DEFAULT_OS_STATUS_LIST,
+  extractErrorMessage,
+  formatCurrency,
+  formatDate,
+  getStatusColorClass,
+} from '../lib/formatters';
+import {STATUS_OS_SQL_SCRIPT} from '../lib/statusOsSql';
 import {sanitizeExternalUrl, supabase, uploadImageAsWebP} from '../lib/supabase';
 import {PWAInstallButton} from '../components/PWAControls';
 
@@ -10,14 +36,25 @@ interface Props {
   isAdmin: boolean;
   config: ConfiguracoesOficina | null;
   assinatura: AssinaturaSaas | null;
+  customStatuses?: StatusOsConfig[];
+  statusLoadError?: string | null;
   onRefresh: () => Promise<void>;
 }
+
+const COR_OPTIONS: Array<{value: 'blue' | 'black' | 'light_blue' | 'outline_blue'; label: string}> = [
+  {value: 'blue', label: 'Azul Vibrante'},
+  {value: 'black', label: 'Preto / Contraste'},
+  {value: 'light_blue', label: 'Azul Claro'},
+  {value: 'outline_blue', label: 'Branco com Borda Azul'},
+];
 
 export const ConfiguracoesView: React.FC<Props> = ({
   ownerId,
   isAdmin,
   config,
   assinatura,
+  customStatuses = [],
+  statusLoadError = null,
   onRefresh,
 }) => {
   const [nomeLoja, setNomeLoja] = useState(config?.nome_loja || 'RTerp Eletrônica & Segurança');
@@ -57,6 +94,18 @@ export const ConfiguracoesView: React.FC<Props> = ({
   const [error, setError] = useState<string | null>(null);
   const [savedOk, setSavedOk] = useState(false);
 
+  // Gerenciar Status de OS states
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [editingStatus, setEditingStatus] = useState<StatusOsConfig | null>(null);
+  const [statusNome, setStatusNome] = useState('');
+  const [statusCategoria, setStatusCategoria] = useState<StatusOsCategoria>('ANDAMENTO');
+  const [statusCor, setStatusCor] = useState<'blue' | 'black' | 'light_blue' | 'outline_blue'>('blue');
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [sqlModalOpen, setSqlModalOpen] = useState(false);
+  const [copiedSql, setCopiedSql] = useState(false);
+
   useEffect(() => {
     if (!config) return;
     setNomeLoja(config.nome_loja);
@@ -77,6 +126,46 @@ export const ConfiguracoesView: React.FC<Props> = ({
     setMarcasStr((config.marcas_autorizadas || []).join(', '));
     setCategoriasStr((config.categorias_equipamento || []).join(', '));
   }, [config]);
+
+  const mergedStatuses = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        id?: string;
+        codigo: string;
+        nome: string;
+        categoria: StatusOsCategoria;
+        cor: string;
+        is_padrao: boolean;
+        ordem: number;
+      }
+    >();
+
+    for (const def of DEFAULT_OS_STATUS_LIST) {
+      map.set(def.codigo, {
+        codigo: def.codigo,
+        nome: def.nome,
+        categoria: def.categoria,
+        cor: def.cor,
+        is_padrao: true,
+        ordem: def.ordem,
+      });
+    }
+
+    for (const s of customStatuses) {
+      map.set(s.codigo, {
+        id: s.id,
+        codigo: s.codigo,
+        nome: s.nome,
+        categoria: s.categoria,
+        cor: s.cor,
+        is_padrao: s.is_padrao,
+        ordem: s.ordem ?? 200,
+      });
+    }
+
+    return Array.from(map.values()).sort((a, b) => a.ordem - b.ordem);
+  }, [customStatuses]);
 
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -146,19 +235,130 @@ export const ConfiguracoesView: React.FC<Props> = ({
     }
   };
 
+  const openNewStatusModal = () => {
+    setEditingStatus(null);
+    setStatusNome('');
+    setStatusCategoria('ANDAMENTO');
+    setStatusCor('blue');
+    setStatusError(null);
+    setStatusModalOpen(true);
+  };
+
+  const openEditStatusModal = (item: StatusOsConfig) => {
+    setEditingStatus(item);
+    setStatusNome(item.nome);
+    setStatusCategoria(item.categoria);
+    const validCor =
+      item.cor === 'blue' || item.cor === 'black' || item.cor === 'light_blue' || item.cor === 'outline_blue'
+        ? item.cor
+        : 'blue';
+    setStatusCor(validCor);
+    setStatusError(null);
+    setStatusModalOpen(true);
+  };
+
+  const handleSaveStatus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdmin) return;
+    const cleanNome = statusNome.trim();
+    if (!cleanNome) {
+      setStatusError('Informe o nome do status.');
+      return;
+    }
+
+    setSavingStatus(true);
+    setStatusError(null);
+    try {
+      if (editingStatus) {
+        const {error: upErr} = await supabase
+          .from('status_os_config')
+          .update({
+            nome: cleanNome,
+            categoria: statusCategoria,
+            cor: statusCor,
+          })
+          .eq('id', editingStatus.id);
+        if (upErr) throw upErr;
+      } else {
+        const codigoBase = buildStatusCodeFromName(cleanNome);
+        const alreadyExists = mergedStatuses.some((s) => s.codigo === codigoBase);
+        const codigo = alreadyExists ? `${codigoBase}_${Date.now().toString().slice(-4)}` : codigoBase;
+        const maxOrdem = mergedStatuses.reduce((acc, s) => Math.max(acc, s.ordem || 0), 120);
+
+        const {error: inErr} = await supabase.from('status_os_config').insert({
+          user_id: ownerId,
+          codigo,
+          nome: cleanNome,
+          categoria: statusCategoria,
+          cor: statusCor,
+          is_padrao: false,
+          ordem: maxOrdem + 10,
+          ativo: true,
+        });
+        if (inErr) throw inErr;
+      }
+
+      setStatusModalOpen(false);
+      await onRefresh();
+      setStatusFeedback('Status de OS salvo e sincronizado para Web e Android!');
+      setTimeout(() => setStatusFeedback(null), 3500);
+    } catch (err) {
+      setStatusError(extractErrorMessage(err));
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
+  const handleDeleteStatus = async (item: StatusOsConfig) => {
+    if (!isAdmin || item.is_padrao) return;
+    setStatusError(null);
+    try {
+      const {error: delErr} = await supabase
+        .from('status_os_config')
+        .delete()
+        .eq('id', item.id);
+      if (delErr) throw delErr;
+      await onRefresh();
+      setStatusFeedback(`Status "${item.nome}" removido com sucesso.`);
+      setTimeout(() => setStatusFeedback(null), 3000);
+    } catch (err) {
+      setStatusError(extractErrorMessage(err));
+    }
+  };
+
+  const handleSyncDefaultStatuses = async () => {
+    if (!isAdmin) return;
+    setSavingStatus(true);
+    setStatusError(null);
+    try {
+      const {error: rpcErr} = await supabase.rpc('seed_default_os_statuses', {
+        p_owner_id: ownerId,
+      });
+      if (rpcErr) throw rpcErr;
+      await onRefresh();
+      setStatusFeedback('Status padrão sincronizados no Supabase (Web e Android).');
+      setTimeout(() => setStatusFeedback(null), 3500);
+    } catch (err) {
+      setStatusError(extractErrorMessage(err));
+      setSqlModalOpen(true);
+    } finally {
+      setSavingStatus(false);
+    }
+  };
+
   const safePayUrl = sanitizeExternalUrl(assinatura?.link_pagamento);
 
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Assinatura SaaS & PWA */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 space-y-2 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
-          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-900 dark:text-white">
+        <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-zinc-950 p-5 space-y-2 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
             <ShieldCheck className="w-4 h-4 text-blue-600" />
             <span>Assinatura SaaS RTerp</span>
           </div>
           {assinatura ? (
-            <div className="text-xs space-y-1 text-zinc-600 dark:text-zinc-300">
+            <div className="text-xs space-y-1 text-zinc-700 dark:text-zinc-300">
               <p>
                 Plano: <strong className="text-blue-700 dark:text-blue-400">{assinatura.plano}</strong> · Status: <strong>{assinatura.status}</strong>
               </p>
@@ -179,17 +379,19 @@ export const ConfiguracoesView: React.FC<Props> = ({
               )}
             </div>
           ) : (
-            <p className="text-xs text-zinc-500">Licença ativa sem restrições cadastradas.</p>
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+              Licença ativa sem restrições cadastradas.
+            </p>
           )}
         </div>
 
-        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-5 flex flex-col justify-between gap-3 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+        <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-zinc-950 p-5 flex flex-col justify-between gap-3 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
           <div>
-            <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
+            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
               Aplicativo Instalável (PWA)
             </h3>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-              Instale o RTerp no Windows (Chrome/Edge) ou na Tela de Início do iPhone (Safari).
+            <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">
+              Instale o RTerp no Windows (Chrome/Edge) ou na Tela de Início do celular.
             </p>
           </div>
           <div>
@@ -204,20 +406,156 @@ export const ConfiguracoesView: React.FC<Props> = ({
         </div>
       )}
       {savedOk && (
-        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 p-3 text-xs text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />
+        <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 p-3 text-xs text-blue-900 dark:text-blue-200 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
           <span>Configurações da oficina atualizadas com sucesso!</span>
         </div>
       )}
 
+      {/* Gerenciar Status de OS (Sincronizado Web e Android) */}
+      <section className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-zinc-950 p-5 sm:p-6 space-y-4 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-blue-100 dark:border-blue-900/50">
+          <div className="flex items-start gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+              <ListChecks className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
+                Gerenciar Status de OS
+              </h2>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                Status padrão e personalizados sincronizados no Supabase para Web e Android.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSqlModalOpen(true)}
+              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>SQL Supabase</span>
+            </button>
+            {isAdmin && (
+              <>
+                <button
+                  type="button"
+                  disabled={savingStatus}
+                  onClick={handleSyncDefaultStatuses}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg border border-blue-600 bg-zinc-950 text-white text-xs font-semibold hover:bg-zinc-900 disabled:opacity-50 cursor-pointer"
+                >
+                  <span>Sincronizar Padrões</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openNewStatusModal}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Novo Status</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {(statusLoadError || statusError) && (
+          <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-700 dark:text-red-300 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {statusError ||
+                'Execute o script SQL de Status de OS no Supabase para habilitar personalização em tempo real entre Web e Android.'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSqlModalOpen(true)}
+              className="px-2.5 py-1 rounded bg-blue-600 text-white text-[11px] font-semibold cursor-pointer"
+            >
+              Abrir SQL
+            </button>
+          </div>
+        )}
+
+        {statusFeedback && (
+          <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 p-3 text-xs text-blue-900 dark:text-blue-200 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>{statusFeedback}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {mergedStatuses.map((item) => {
+            const dbRecord = customStatuses.find((s) => s.codigo === item.codigo);
+            const canModify = isAdmin && dbRecord && !item.is_padrao;
+            return (
+              <div
+                key={item.codigo}
+                className="flex items-center justify-between gap-3 rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-zinc-950 p-3.5"
+              >
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-xs font-semibold ${getStatusColorClass(
+                        item.cor,
+                      )}`}
+                    >
+                      {item.nome}
+                    </span>
+                    <span
+                      className={`text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded ${
+                        item.categoria === 'FINANCEIRO'
+                          ? 'bg-zinc-950 text-white dark:bg-blue-950 dark:text-blue-200 border border-blue-700/60'
+                          : 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border border-blue-200 dark:border-blue-800'
+                      }`}
+                    >
+                      {item.categoria === 'FINANCEIRO' ? 'Financeiro' : 'Andamento'}
+                    </span>
+                    {item.is_padrao && (
+                      <span className="text-[10px] font-medium text-blue-700 dark:text-blue-400">
+                        Padrão
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 truncate">
+                    {item.codigo}
+                  </p>
+                </div>
+
+                {canModify && dbRecord && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditStatusModal(dbRecord)}
+                      className="p-2 rounded-lg border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 cursor-pointer"
+                      title="Editar status"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteStatus(dbRecord)}
+                      className="p-2 rounded-lg border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 cursor-pointer"
+                      title="Excluir status personalizado"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Main Settings Form */}
       <form
         onSubmit={handleSave}
-        className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 space-y-6 shadow-[0_1px_2px_rgba(37,99,235,0.05)]"
+        className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-zinc-950 p-6 space-y-6 shadow-[0_1px_2px_rgba(37,99,235,0.05)]"
       >
-        <div className="flex items-center gap-2 pb-3 border-b border-blue-100 dark:border-zinc-800">
+        <div className="flex items-center gap-2 pb-3 border-b border-blue-100 dark:border-blue-900/50">
           <Store className="w-5 h-5 text-blue-600" />
-          <h2 className="text-base font-semibold text-zinc-900 dark:text-white">
+          <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
             Dados da Oficina e Logotipo (Cabeçalho OS / Cupom)
           </h2>
         </div>
@@ -229,16 +567,16 @@ export const ConfiguracoesView: React.FC<Props> = ({
               src={logoUrl}
               alt="Logo da oficina"
               referrerPolicy="no-referrer"
-              className="w-24 h-24 rounded-xl object-contain border border-blue-200 dark:border-zinc-700 bg-white p-1.5"
+              className="w-24 h-24 rounded-xl object-contain border border-blue-200 dark:border-blue-800 bg-white p-1.5"
             />
           ) : (
-            <div className="w-24 h-24 rounded-xl border border-dashed border-blue-300 dark:border-zinc-700 bg-blue-50/40 flex items-center justify-center text-xs text-blue-600">
+            <div className="w-24 h-24 rounded-xl border border-dashed border-blue-300 dark:border-blue-800 bg-blue-50/40 dark:bg-blue-950/30 flex items-center justify-center text-xs text-blue-600">
               Sem Logo
             </div>
           )}
           <div className="space-y-1.5">
             <label
-              className={`inline-flex items-center gap-2 rounded-lg border border-blue-200 dark:border-zinc-700 bg-blue-50/60 dark:bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-zinc-800 ${
+              className={`inline-flex items-center gap-2 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-zinc-950 px-3.5 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-950/60 ${
                 isAdmin ? 'cursor-pointer' : 'opacity-50 pointer-events-none'
               }`}
             >
@@ -252,7 +590,7 @@ export const ConfiguracoesView: React.FC<Props> = ({
                 className="hidden"
               />
             </label>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-400">
               Convertida automaticamente para WebP e exibida nos recibos A4 e cupom térmico 80mm.
             </p>
           </div>
@@ -261,7 +599,7 @@ export const ConfiguracoesView: React.FC<Props> = ({
         <fieldset disabled={!isAdmin} className="space-y-4 disabled:opacity-75">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 Nome da Oficina / Loja *
               </label>
               <input
@@ -269,58 +607,58 @@ export const ConfiguracoesView: React.FC<Props> = ({
                 required
                 value={nomeLoja}
                 onChange={(e) => setNomeLoja(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 CNPJ / CPF
               </label>
               <input
                 type="text"
                 value={cnpj}
                 onChange={(e) => setCnpj(e.target.value)}
-                className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 Telefone / WhatsApp
               </label>
               <input
                 type="text"
                 value={telefone}
                 onChange={(e) => setTelefone(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 E-mail Comercial
               </label>
               <input
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
               />
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 Endereço Completo
               </label>
               <input
                 type="text"
                 value={endereco}
                 onChange={(e) => setEndereco(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 Garantia Padrão (dias)
               </label>
               <input
@@ -328,28 +666,28 @@ export const ConfiguracoesView: React.FC<Props> = ({
                 min="0"
                 value={garantiaDias}
                 onChange={(e) => setGarantiaDias(e.target.value)}
-                className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
               />
             </div>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+            <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
               Termo / Rodapé da Ordem de Serviço
             </label>
             <textarea
               rows={2}
               value={rodapeOs}
               onChange={(e) => setRodapeOs(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+              className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
             />
           </div>
 
-          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 space-y-4">
-            <h3 className="text-sm font-semibold text-zinc-900 dark:text-white">
+          <div className="pt-4 border-t border-blue-100 dark:border-blue-900/50 space-y-4">
+            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">
               Catálogo Online & Pagamentos PIX / Cartão
             </h3>
-            <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs text-zinc-800 dark:text-zinc-200 cursor-pointer">
               <input
                 type="checkbox"
                 checked={catalogoAtivo}
@@ -360,42 +698,42 @@ export const ConfiguracoesView: React.FC<Props> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                   Chave PIX
                 </label>
                 <input
                   type="text"
                   value={chavePix}
                   onChange={(e) => setChavePix(e.target.value)}
-                  className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                  className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-950 dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                   Nome Recebedor PIX
                 </label>
                 <input
                   type="text"
                   value={nomeRecebedorPix}
                   onChange={(e) => setNomeRecebedorPix(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                  className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-950 dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                   Cidade PIX
                 </label>
                 <input
                   type="text"
                   value={cidadePix}
                   onChange={(e) => setCidadePix(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                  className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-950 dark:text-white"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
-              <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-zinc-800 dark:text-zinc-200 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={aceitaCartaoOnline}
@@ -408,44 +746,44 @@ export const ConfiguracoesView: React.FC<Props> = ({
                 placeholder="https://link-checkout-cartao..."
                 value={linkCheckoutCartao}
                 onChange={(e) => setLinkCheckoutCartao(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-950 dark:text-white"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 Observação no Topo do Catálogo
               </label>
               <input
                 type="text"
                 value={obsCatalogo}
                 onChange={(e) => setObsCatalogo(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
               />
             </div>
           </div>
 
-          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="pt-4 border-t border-blue-100 dark:border-blue-900/50 grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 Marcas Autorizadas (separadas por vírgula)
               </label>
               <input
                 type="text"
                 value={marcasStr}
                 onChange={(e) => setMarcasStr(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-950 dark:text-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+              <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
                 Categorias de Equipamento (separadas por vírgula)
               </label>
               <input
                 type="text"
                 value={categoriasStr}
                 onChange={(e) => setCategoriasStr(e.target.value)}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-900 dark:text-white"
+                className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-950 dark:text-white"
               />
             </div>
           </div>
@@ -463,6 +801,154 @@ export const ConfiguracoesView: React.FC<Props> = ({
           )}
         </fieldset>
       </form>
+
+      {/* Modal Criar / Editar Status Personalizado */}
+      {statusModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/75 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-blue-100 dark:border-blue-900/60">
+              <h3 className="text-base font-semibold text-zinc-950 dark:text-white">
+                {editingStatus ? 'Editar Status Personalizado' : 'Novo Status de OS'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setStatusModalOpen(false)}
+                className="p-1.5 rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {statusError && (
+              <div className="mt-3 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-700 dark:text-red-300">
+                {statusError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveStatus} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
+                  Nome do Status *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={statusNome}
+                  onChange={(e) => setStatusNome(e.target.value)}
+                  placeholder="Ex: Em testes na bancada, Aguardando autorização..."
+                  className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2.5 text-sm text-zinc-950 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
+                  Categoria do Status *
+                </label>
+                <select
+                  value={statusCategoria}
+                  onChange={(e) => setStatusCategoria(e.target.value as StatusOsCategoria)}
+                  className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2.5 text-sm text-zinc-950 dark:text-white"
+                >
+                  <option value="ANDAMENTO">Andamento (Tela de OS / Oficina)</option>
+                  <option value="FINANCEIRO">Financeiro (Controlado na aba Financeiro)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
+                  Estilo Visual (Paleta Oficial)
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {COR_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setStatusCor(opt.value)}
+                      className={`p-2 rounded-lg border text-left text-xs font-semibold cursor-pointer transition-colors ${
+                        statusCor === opt.value
+                          ? 'border-blue-600 ring-2 ring-blue-600/30 bg-blue-50/70 dark:bg-blue-950/60 text-blue-900 dark:text-white'
+                          : 'border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 text-zinc-800 dark:text-zinc-200'
+                      }`}
+                    >
+                      <span
+                        className={`inline-block px-2 py-0.5 rounded border text-[11px] ${getStatusColorClass(
+                          opt.value,
+                        )}`}
+                      >
+                        {opt.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setStatusModalOpen(false)}
+                  className="px-4 py-2.5 rounded-lg border border-blue-200 dark:border-blue-800 text-xs font-semibold text-zinc-800 dark:text-zinc-200 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingStatus}
+                  className="px-5 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                >
+                  {savingStatus ? 'Salvando...' : editingStatus ? 'Atualizar Status' : 'Salvar Status'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal SQL Supabase */}
+      {sqlModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/80 backdrop-blur-sm p-4">
+          <div className="w-full max-w-2xl rounded-2xl border border-blue-600 bg-white dark:bg-zinc-950 p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-blue-100 dark:border-blue-900">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-blue-600" />
+                <h3 className="text-base font-semibold text-zinc-950 dark:text-white">
+                  Script SQL — Status de OS (Web & Android)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSqlModalOpen(false)}
+                className="p-1.5 rounded-lg text-zinc-600 dark:text-zinc-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-xs text-zinc-700 dark:text-zinc-300">
+              Copie e execute este SQL no <strong>SQL Editor</strong> do Supabase para liberar os novos status padrão e personalizados nas versões Web e Android:
+            </p>
+
+            <pre className="max-h-72 overflow-auto rounded-xl bg-zinc-950 text-blue-100 p-4 text-[11px] font-mono border border-blue-800">
+              {STATUS_OS_SQL_SCRIPT}
+            </pre>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard?.writeText(STATUS_OS_SQL_SCRIPT);
+                  setCopiedSql(true);
+                  setTimeout(() => setCopiedSql(false), 2500);
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedSql ? 'SQL Copiado!' : 'Copiar SQL Completo'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+

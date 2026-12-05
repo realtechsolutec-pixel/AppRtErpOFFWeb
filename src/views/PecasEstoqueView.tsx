@@ -18,6 +18,7 @@ import {
   extractErrorMessage,
   formatCurrency,
   isProductByMeter,
+  normalizeSearchText,
   stripMeterMarker,
 } from '../lib/formatters';
 import {supabase, uploadImageAsWebP} from '../lib/supabase';
@@ -65,6 +66,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
   const [unidadeVenda, setUnidadeVenda] = useState<'UN' | 'M'>('UN');
   const [uploadingFoto, setUploadingFoto] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmDuplicatePeca, setConfirmDuplicatePeca] = useState(false);
 
   // Pedido Peça Modal
   const [pedidoModal, setPedidoModal] = useState(false);
@@ -101,6 +103,32 @@ export const PecasEstoqueView: React.FC<Props> = ({
     });
   }, [pecas, search, onlyLow]);
 
+  const duplicatePecas = useMemo(() => {
+    const normNome = normalizeSearchText(nome);
+    const normSku = sku.trim().toLowerCase();
+    if (normNome.length < 3 && !normSku) return [] as PecaEstoque[];
+    return pecas.filter((p) => {
+      if (editingPeca && p.id === editingPeca.id) return false;
+      const pSku = (p.codigo_sku || '').trim().toLowerCase();
+      const pNome = normalizeSearchText(p.nome);
+      const skuMatch = normSku !== '' && pSku !== '' && pSku === normSku;
+      const exactName = normNome.length >= 3 && pNome === normNome;
+      const partialName =
+        normNome.length >= 5 && (pNome.includes(normNome) || normNome.includes(pNome));
+      return skuMatch || exactName || partialName;
+    });
+  }, [pecas, nome, sku, editingPeca]);
+
+  const hasExactDuplicatePeca = useMemo(() => {
+    const normNome = normalizeSearchText(nome);
+    const normSku = sku.trim().toLowerCase();
+    return duplicatePecas.some((p) => {
+      const pSku = (p.codigo_sku || '').trim().toLowerCase();
+      const pNome = normalizeSearchText(p.nome);
+      return (normSku !== '' && pSku === normSku) || (normNome !== '' && pNome === normNome);
+    });
+  }, [duplicatePecas, nome, sku]);
+
   const openCreatePeca = () => {
     setEditingPeca(null);
     setSku('');
@@ -115,6 +143,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
     setFotoUrl('');
     setDescricaoDet('');
     setUnidadeVenda('UN');
+    setConfirmDuplicatePeca(false);
     setError(null);
     setPecaModal(true);
   };
@@ -133,6 +162,7 @@ export const PecasEstoqueView: React.FC<Props> = ({
     setFotoUrl(p.foto_url || '');
     setDescricaoDet(stripMeterMarker(p.descricao_detalhada));
     setUnidadeVenda(isProductByMeter(p) ? 'M' : 'UN');
+    setConfirmDuplicatePeca(false);
     setError(null);
     setPecaModal(true);
   };
@@ -155,6 +185,10 @@ export const PecasEstoqueView: React.FC<Props> = ({
 
   const handleSavePeca = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (hasExactDuplicatePeca && !confirmDuplicatePeca) {
+      setConfirmDuplicatePeca(true);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -691,6 +725,32 @@ export const PecasEstoqueView: React.FC<Props> = ({
               </div>
             )}
 
+            {duplicatePecas.length > 0 && (
+              <div className="mt-4 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/50 p-3 text-xs text-amber-950 dark:text-amber-200 space-y-1.5">
+                <div className="flex items-center gap-1.5 font-semibold">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>Aviso de duplicidade no estoque ({duplicatePecas.length})</span>
+                </div>
+                <ul className="space-y-0.5 pl-5 list-disc">
+                  {duplicatePecas.slice(0, 4).map((dup) => (
+                    <li key={dup.id}>
+                      <strong>{dup.nome}</strong>
+                      {dup.codigo_sku ? ` (SKU: ${dup.codigo_sku})` : ''} — Saldo atual:{' '}
+                      <span className="font-mono font-semibold">
+                        {dup.quantidade}
+                        {isProductByMeter(dup) ? ' m' : ' un.'}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {confirmDuplicatePeca && (
+                  <p className="font-semibold text-amber-800 dark:text-amber-300 pt-1">
+                    Já existe item idêntico cadastrado. Clique em &quot;Salvar Mesmo Assim&quot; para confirmar.
+                  </p>
+                )}
+              </div>
+            )}
+
             <form onSubmit={handleSavePeca} className="mt-4 space-y-3.5">
               <div className="rounded-xl border border-blue-200/80 dark:border-zinc-700 bg-blue-50/50 dark:bg-zinc-950/60 p-3 space-y-2">
                 <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
@@ -891,9 +951,17 @@ export const PecasEstoqueView: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold text-white cursor-pointer ${
+                    confirmDuplicatePeca
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : 'bg-blue-600 hover:bg-blue-700'
+                  }`}
                 >
-                  {saving ? 'Salvando...' : 'Salvar Peça'}
+                  {saving
+                    ? 'Salvando...'
+                    : confirmDuplicatePeca
+                      ? 'Salvar Mesmo Assim'
+                      : 'Salvar Peça'}
                 </button>
               </div>
             </form>

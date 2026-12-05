@@ -9,9 +9,30 @@ export type OsStatus =
   | 'AUDITORIA_FABRICA'
   | 'APROVADA'
   | 'PRONTA'
+  | 'AGUARDANDO_PAGAMENTO'
+  | 'FINALIZADO_AGUARDANDO_PAGAMENTO'
+  | 'PAGO_RETIRADA_PENDENTE'
+  | 'FINALIZADO_PAGO_ENTREGUE'
   | 'ENTREGUE'
   | 'FINALIZADO'
-  | 'ABANDONADO';
+  | 'ABANDONADO'
+  | (string & {});
+
+export type StatusOsCategoria = 'ANDAMENTO' | 'FINANCEIRO';
+
+export interface StatusOsConfig {
+  id: string;
+  user_id: string;
+  codigo: string;
+  nome: string;
+  categoria: StatusOsCategoria;
+  cor: string;
+  is_padrao: boolean;
+  ordem: number;
+  ativo: boolean;
+  created_at: string;
+  updated_at: string;
+}
 
 export type OsPrioridade = 'BAIXA' | 'NORMAL' | 'ALTA' | 'URGENTE';
 export type TipoAtendimento = 'LOJA' | 'AUTORIZADA';
@@ -304,12 +325,63 @@ export interface CatalogoPublicoResponse {
   }>;
 }
 
+export type VisitaTecnicaStatus =
+  | 'Aguardando Confirmação'
+  | 'Confirmada'
+  | 'A Caminho'
+  | 'Em Atendimento'
+  | 'Concluída'
+  | 'Cancelada';
+
+export interface ConfigAgendamento {
+  id: number;
+  agendamento_ativo: boolean;
+  horario_manha: string;
+  horario_tarde: string;
+  dias_disponiveis: string;
+  mensagem_status: string;
+  updated_at: string;
+}
+
+export interface VisitaTecnica {
+  id: string;
+  cliente_id: string | null;
+  cliente_nome: string;
+  cliente_telefone: string;
+  origem: 'WhatsApp IA' | 'Aplicativo' | string;
+  data_visita: string;
+  turno_horario: string;
+  tipo_servico: string;
+  endereco: string;
+  ponto_referencia: string | null;
+  link_maps: string | null;
+  recado_cliente: string | null;
+  checklist_materiais: string | null;
+  prioridade: 'Normal' | 'Urgente';
+  status: VisitaTecnicaStatus;
+  created_at: string;
+}
+
+export interface OsPrefillDraft {
+  nonce: number;
+  cliente_id: string | null;
+  cliente_nome: string;
+  cliente_telefone: string;
+  endereco: string;
+  equipamento: string;
+  defeito_relatado: string;
+  pecas_utilizadas: string;
+  prioridade: OsPrioridade;
+}
+
 export type AppSection =
   | 'dashboard'
   | 'ordens'
+  | 'agendamentos'
   | 'clientes'
   | 'estoque'
   | 'pdv'
+  | 'precificacao'
   | 'catalogo'
   | 'financeiro'
   | 'funcionarios'

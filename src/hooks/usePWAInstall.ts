@@ -45,11 +45,19 @@ export function usePWAInstall() {
   const [isIOS] = useState<boolean>(() => checkIsIOS());
   const [isInIframe] = useState<boolean>(() => checkIsInIframe());
   const [installing, setInstalling] = useState(false);
+  const [installNotice, setInstallNotice] = useState<string | null>(null);
+  const [swReady, setSwReady] = useState(false);
 
   useEffect(() => {
     setIsInstalled(checkIsStandalone());
     if (window.__rterpInstallPrompt) {
       setDeferredPrompt(window.__rterpInstallPrompt);
+    }
+
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then(() => setSwReady(true))
+        .catch(() => setSwReady(false));
     }
 
     const syncFromGlobal = () => {
@@ -63,6 +71,7 @@ export function usePWAInstall() {
       e.preventDefault();
       window.__rterpInstallPrompt = e as BeforeInstallPromptEvent;
       setDeferredPrompt(e as BeforeInstallPromptEvent);
+      setInstallNotice(null);
     };
 
     const onAppInstalled = () => {
@@ -70,6 +79,7 @@ export function usePWAInstall() {
       window.__rterpInstalled = true;
       setIsInstalled(true);
       setDeferredPrompt(null);
+      setInstallNotice(null);
     };
 
     const mediaQuery = window.matchMedia('(display-mode: standalone)');
@@ -103,6 +113,7 @@ export function usePWAInstall() {
     if (!promptEvent) return false;
 
     setInstalling(true);
+    setInstallNotice(null);
     try {
       await promptEvent.prompt();
       const {outcome} = await promptEvent.userChoice;
@@ -116,11 +127,13 @@ export function usePWAInstall() {
         window.dispatchEvent(new Event('rterp-pwa-installed'));
         return true;
       }
+      setInstallNotice('Instalação cancelada. Você pode instalar pelo menu do navegador.');
       return false;
     } catch {
       window.__rterpInstallPrompt = null;
       setDeferredPrompt(null);
       window.dispatchEvent(new Event('rterp-pwa-prompt-consumed'));
+      setInstallNotice('Não foi possível abrir o diálogo automático. Use as opções abaixo.');
       return false;
     } finally {
       setInstalling(false);
@@ -132,7 +145,9 @@ export function usePWAInstall() {
     isInstalled,
     isIOS,
     isInIframe,
+    swReady,
     installing,
+    installNotice,
     install,
   };
 }

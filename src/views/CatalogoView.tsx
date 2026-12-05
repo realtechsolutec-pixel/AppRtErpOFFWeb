@@ -1,10 +1,12 @@
-import React, {useState} from 'react';
+import React, {useMemo, useState} from 'react';
 import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  MessageCircle,
   Pencil,
   Plus,
+  Share2,
   ShoppingBag,
   Trash2,
   Wrench,
@@ -35,6 +37,7 @@ export const CatalogoView: React.FC<Props> = ({
 }) => {
   const [tab, setTab] = useState<'servicos' | 'pedidos'>('servicos');
   const [copied, setCopied] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
@@ -49,15 +52,84 @@ export const CatalogoView: React.FC<Props> = ({
   const [descricao, setDescricao] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const publicUrl = `${window.location.origin}/?catalogo=${ownerId}`;
+  const publicUrl = useMemo(() => {
+    if (!ownerId) return 'https://realtechsolutec-pixel.github.io/';
+    if (typeof window !== 'undefined' && window.location.hostname.includes('github.io')) {
+      const cleanPath =
+        window.location.pathname && window.location.pathname !== '/'
+          ? window.location.pathname.replace(/\/$/, '')
+          : '';
+      return `${window.location.origin}${cleanPath}/?catalogo=${ownerId}`;
+    }
+    return `https://realtechsolutec-pixel.github.io/?catalogo=${ownerId}`;
+  }, [ownerId]);
+
+  const shareMessage = useMemo(() => {
+    const storeName = config?.nome_loja?.trim() || 'nossa loja';
+    return `Confira o catálogo online de peças e serviços da ${storeName} e faça seu pedido direto pelo link:\n${publicUrl}`;
+  }, [config?.nome_loja, publicUrl]);
+
+  const whatsappShareUrl = useMemo(() => {
+    return `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
+  }, [shareMessage]);
+
+  const copyTextSafely = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
 
   const handleCopyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(publicUrl);
+    const ok = await copyTextSafely(publicUrl);
+    if (ok) {
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // ignore clipboard fallback
+      setShareFeedback(null);
+      setTimeout(() => setCopied(false), 2500);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: `Catálogo Online — ${config?.nome_loja || 'RTerp'}`,
+          text: shareMessage,
+          url: publicUrl,
+        });
+        setShareFeedback('Link compartilhado com sucesso!');
+        setTimeout(() => setShareFeedback(null), 2500);
+        return;
+      } catch (err) {
+        if ((err as {name?: string})?.name === 'AbortError') return;
+      }
+    }
+    const ok = await copyTextSafely(publicUrl);
+    if (ok) {
+      setCopied(true);
+      setShareFeedback('Link copiado para a área de transferência.');
+      setTimeout(() => {
+        setCopied(false);
+        setShareFeedback(null);
+      }, 2500);
     }
   };
 
@@ -147,45 +219,85 @@ export const CatalogoView: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       {/* Public Storefront Share Banner */}
-      <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
-        <div>
-          <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
-            Vitrine Pública do Catálogo Online ({config?.catalogo_ativo === false ? 'Desativada' : 'Ativa'})
-          </h2>
-          <p className="text-xs text-blue-700 dark:text-blue-400 mt-0.5 break-all font-mono">
-            {publicUrl}
-          </p>
+      <div className="rounded-xl border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-zinc-950 p-4 sm:p-5 space-y-3 shadow-[0_1px_2px_rgba(37,99,235,0.06)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm sm:text-base font-display font-bold text-zinc-950 dark:text-white">
+                Vitrine Pública do Catálogo Online
+              </h2>
+              <span
+                className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                  config?.catalogo_ativo === false
+                    ? 'bg-zinc-950 text-white border border-blue-800'
+                    : 'bg-blue-600 text-white'
+                }`}
+              >
+                {config?.catalogo_ativo === false ? 'Desativada' : 'Ativa — Acesso Direto Sem Login'}
+              </span>
+            </div>
+            <p className="text-xs text-blue-700 dark:text-blue-300 mt-1 break-all font-mono bg-blue-50/70 dark:bg-zinc-900 border border-blue-200/80 dark:border-blue-900/60 rounded-lg px-2.5 py-1.5">
+              {publicUrl}
+            </p>
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-1">
+              Ao abrir este link, o cliente acessa diretamente a vitrine da loja sem tela de login ou painéis internos.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-blue-300 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-zinc-900 cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>{copied ? 'Link Copiado!' : 'Copiar Link'}</span>
+            </button>
+            <a
+              href={whatsappShareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-blue-600 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+            >
+              <MessageCircle className="w-3.5 h-3.5 text-blue-400" />
+              <span>Compartilhar no WhatsApp</span>
+            </a>
+            {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+              <button
+                type="button"
+                onClick={handleNativeShare}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>Compartilhar</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenPublicPreview}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm"
+            >
+              <span>Abrir Vitrine do Cliente</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleCopyLink}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-zinc-700 bg-blue-50/60 dark:bg-zinc-950 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-zinc-800 cursor-pointer"
-          >
-            <Copy className="w-3.5 h-3.5" />
-            <span>{copied ? 'Link Copiado!' : 'Copiar Link'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenPublicPreview}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm"
-          >
-            <span>Abrir Vitrine do Cliente</span>
-            <ExternalLink className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        {shareFeedback && (
+          <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-3 py-2 text-xs font-medium text-blue-800 dark:text-blue-200">
+            {shareFeedback}
+          </div>
+        )}
       </div>
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-800 border border-blue-100 dark:border-zinc-700">
+        <div className="flex items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-950 border border-blue-200 dark:border-blue-900/60">
           <button
             type="button"
             onClick={() => setTab('servicos')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold cursor-pointer ${
               tab === 'servicos'
                 ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
+                : 'text-zinc-900 dark:text-blue-200 hover:bg-white dark:hover:bg-zinc-900'
             }`}
           >
             <Wrench className="w-3.5 h-3.5" />
@@ -194,10 +306,10 @@ export const CatalogoView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setTab('pedidos')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold cursor-pointer ${
               tab === 'pedidos'
                 ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-blue-900/70 dark:text-zinc-400 hover:text-blue-700'
+                : 'text-zinc-900 dark:text-blue-200 hover:bg-white dark:hover:bg-zinc-900'
             }`}
           >
             <ShoppingBag className="w-3.5 h-3.5" />
@@ -210,7 +322,7 @@ export const CatalogoView: React.FC<Props> = ({
             type="button"
             onClick={openCreate}
             disabled={isBlocked}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm"
+            className="min-h-[40px] inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm"
           >
             <Plus className="w-4 h-4" />
             <span>Novo Serviço</span>
@@ -225,17 +337,17 @@ export const CatalogoView: React.FC<Props> = ({
       )}
 
       {tab === 'servicos' ? (
-        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
           {servicos.length === 0 ? (
             <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
               Nenhum serviço cadastrado na tabela de preços padrão.
             </div>
           ) : (
-            <div className="divide-y divide-blue-50 dark:divide-zinc-800">
+            <div className="divide-y divide-blue-100 dark:divide-zinc-800">
               {servicos.map((s) => (
                 <div key={s.id} className="p-4 flex items-center justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-white">{s.nome}</p>
+                    <p className="text-sm font-semibold text-zinc-950 dark:text-white">{s.nome}</p>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400">
                       {s.categoria} · Garantia {s.garantia_dias} dias
                       {s.tempo_estimado ? ` · Prazo: ${s.tempo_estimado}` : ''}
@@ -245,7 +357,7 @@ export const CatalogoView: React.FC<Props> = ({
                     )}
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-900 dark:text-white">
+                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-950 dark:text-white">
                       {formatCurrency(s.valor_padrao)}
                     </span>
                     <button
@@ -271,18 +383,18 @@ export const CatalogoView: React.FC<Props> = ({
           )}
         </div>
       ) : (
-        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+        <div className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
           {pedidosCatalogo.length === 0 ? (
             <div className="p-10 text-center text-sm text-zinc-500 dark:text-zinc-400">
               Nenhum pedido recebido pelo catálogo online ainda.
             </div>
           ) : (
-            <div className="divide-y divide-blue-50 dark:divide-zinc-800">
+            <div className="divide-y divide-blue-100 dark:divide-zinc-800">
               {pedidosCatalogo.map((p) => (
                 <div key={p.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-                      <span className="font-mono font-bold text-zinc-900 dark:text-white">
+                      <span className="font-mono font-bold text-zinc-950 dark:text-white">
                         Pedido #{p.numero_pedido}
                       </span>
                       <span>·</span>
@@ -296,7 +408,7 @@ export const CatalogoView: React.FC<Props> = ({
                     </p>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-900 dark:text-white">
+                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-950 dark:text-white">
                       {formatCurrency(p.valor_total)}
                     </span>
                     {p.status === 'AGUARDANDO_PAGAMENTO' && !p.venda_id && (
@@ -304,7 +416,7 @@ export const CatalogoView: React.FC<Props> = ({
                         type="button"
                         disabled={isBlocked || confirmingId === p.id}
                         onClick={() => handleConfirmOrderPayment(p)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>{confirmingId === p.id ? 'Confirmando...' : 'Confirmar Pagamento'}</span>
@@ -321,9 +433,9 @@ export const CatalogoView: React.FC<Props> = ({
       {/* Modal Service */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-xl">
-            <div className="flex items-center justify-between pb-3 border-b border-zinc-200 dark:border-zinc-800">
-              <h3 className="text-base font-semibold text-zinc-900 dark:text-white">
+          <div className="w-full max-w-md rounded-2xl border border-blue-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-6 shadow-xl">
+            <div className="flex items-center justify-between pb-3 border-b border-blue-100 dark:border-zinc-800">
+              <h3 className="text-base font-semibold text-zinc-950 dark:text-white">
                 {editing ? 'Editar Serviço' : 'Novo Serviço'}
               </h3>
               <button
@@ -349,7 +461,7 @@ export const CatalogoView: React.FC<Props> = ({
                   required
                   value={nome}
                   onChange={(e) => setNome(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  className="w-full rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-white"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -361,7 +473,7 @@ export const CatalogoView: React.FC<Props> = ({
                     type="text"
                     value={categoria}
                     onChange={(e) => setCategoria(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    className="w-full rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-white"
                   />
                 </div>
                 <div>
@@ -375,7 +487,7 @@ export const CatalogoView: React.FC<Props> = ({
                     required
                     value={valorPadrao}
                     onChange={(e) => setValorPadrao(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-white"
                   />
                 </div>
               </div>
@@ -389,7 +501,7 @@ export const CatalogoView: React.FC<Props> = ({
                     min="0"
                     value={garantiaDias}
                     onChange={(e) => setGarantiaDias(e.target.value)}
-                    className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    className="w-full font-mono rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-white"
                   />
                 </div>
                 <div>
@@ -400,7 +512,7 @@ export const CatalogoView: React.FC<Props> = ({
                     type="text"
                     value={tempoEstimado}
                     onChange={(e) => setTempoEstimado(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                    className="w-full rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-white"
                   />
                 </div>
               </div>
@@ -412,14 +524,14 @@ export const CatalogoView: React.FC<Props> = ({
                   rows={2}
                   value={descricao}
                   onChange={(e) => setDescricao(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  className="w-full rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-950 dark:text-white"
                 />
               </div>
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-zinc-200 dark:border-zinc-700 text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-lg border border-blue-200 dark:border-zinc-700 text-xs font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>
