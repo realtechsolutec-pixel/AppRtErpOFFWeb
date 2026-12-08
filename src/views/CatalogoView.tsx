@@ -219,15 +219,15 @@ export const CatalogoView: React.FC<Props> = ({
   return (
     <div className="space-y-5">
       {/* Public Storefront Share Banner */}
-      <div className="rounded-xl border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-zinc-950 p-4 sm:p-5 space-y-3 shadow-[0_1px_2px_rgba(37,99,235,0.06)]">
+      <div className="rounded-xl border border-blue-200 dark:border-blue-900/70 bg-white dark:bg-zinc-950 p-4 sm:p-5 space-y-3.5 shadow-[0_1px_2px_rgba(37,99,235,0.06)]">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm sm:text-base font-display font-bold text-zinc-950 dark:text-white">
+              <h2 className="text-sm sm:text-base font-display font-bold leading-snug text-zinc-950 dark:text-white">
                 Vitrine Pública do Catálogo Online
               </h2>
               <span
-                className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                className={`px-2.5 py-0.5 rounded text-[11px] leading-snug font-semibold whitespace-nowrap ${
                   config?.catalogo_ativo === false
                     ? 'bg-zinc-950 text-white border border-blue-800'
                     : 'bg-blue-600 text-white'
@@ -236,10 +236,10 @@ export const CatalogoView: React.FC<Props> = ({
                 {config?.catalogo_ativo === false ? 'Desativada' : 'Ativa — Acesso Direto Sem Login'}
               </span>
             </div>
-            <p className="text-xs text-blue-700 dark:text-blue-300 mt-1 break-all font-mono bg-blue-50/70 dark:bg-zinc-900 border border-blue-200/80 dark:border-blue-900/60 rounded-lg px-2.5 py-1.5">
+            <p className="text-xs leading-relaxed text-blue-700 dark:text-blue-300 break-all font-mono bg-blue-50/70 dark:bg-zinc-900 border border-blue-200/80 dark:border-blue-900/60 rounded-lg px-3 py-2">
               {publicUrl}
             </p>
-            <p className="text-[11px] text-zinc-600 dark:text-zinc-400 mt-1">
+            <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
               Ao abrir este link, o cliente acessa diretamente a vitrine da loja sem tela de login ou painéis internos.
             </p>
           </div>
@@ -247,7 +247,7 @@ export const CatalogoView: React.FC<Props> = ({
             <button
               type="button"
               onClick={handleCopyLink}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-blue-300 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-zinc-900 cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-blue-300 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-zinc-900 cursor-pointer whitespace-nowrap"
             >
               <Copy className="w-3.5 h-3.5" />
               <span>{copied ? 'Link Copiado!' : 'Copiar Link'}</span>
@@ -256,7 +256,7 @@ export const CatalogoView: React.FC<Props> = ({
               href={whatsappShareUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-blue-600 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800 border border-blue-600 px-3 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
             >
               <MessageCircle className="w-3.5 h-3.5 text-blue-400" />
               <span>Compartilhar no WhatsApp</span>
@@ -265,7 +265,7 @@ export const CatalogoView: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={handleNativeShare}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 cursor-pointer"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 px-3 py-2 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:bg-blue-100 cursor-pointer whitespace-nowrap"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 <span>Compartilhar</span>
@@ -274,7 +274,7 @@ export const CatalogoView: React.FC<Props> = ({
             <button
               type="button"
               onClick={onOpenPublicPreview}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm whitespace-nowrap"
             >
               <span>Abrir Vitrine do Cliente</span>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -290,11 +290,11 @@ export const CatalogoView: React.FC<Props> = ({
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-950 border border-blue-200 dark:border-blue-900/60">
+        <div className="flex flex-wrap items-center gap-1 p-1 rounded-lg bg-blue-50 dark:bg-zinc-950 border border-blue-200 dark:border-blue-900/60">
           <button
             type="button"
             onClick={() => setTab('servicos')}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
               tab === 'servicos'
                 ? 'bg-blue-600 text-white shadow-sm'
                 : 'text-zinc-900 dark:text-blue-200 hover:bg-white dark:hover:bg-zinc-900'
@@ -306,7 +306,7 @@ export const CatalogoView: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => setTab('pedidos')}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-semibold cursor-pointer whitespace-nowrap ${
               tab === 'pedidos'
                 ? 'bg-blue-600 text-white shadow-sm'
                 : 'text-zinc-900 dark:text-blue-200 hover:bg-white dark:hover:bg-zinc-900'
@@ -322,7 +322,7 @@ export const CatalogoView: React.FC<Props> = ({
             type="button"
             onClick={openCreate}
             disabled={isBlocked}
-            className="min-h-[40px] inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm"
+            className="min-h-[40px] inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer shadow-sm whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             <span>Novo Serviço</span>
@@ -345,37 +345,46 @@ export const CatalogoView: React.FC<Props> = ({
           ) : (
             <div className="divide-y divide-blue-100 dark:divide-zinc-800">
               {servicos.map((s) => (
-                <div key={s.id} className="p-4 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-zinc-950 dark:text-white">{s.nome}</p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                <div
+                  key={s.id}
+                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-sm font-semibold leading-snug text-zinc-950 dark:text-white break-words">
+                      {s.nome}
+                    </p>
+                    <p className="text-xs leading-relaxed text-zinc-500 dark:text-zinc-400 break-words">
                       {s.categoria} · Garantia {s.garantia_dias} dias
                       {s.tempo_estimado ? ` · Prazo: ${s.tempo_estimado}` : ''}
                     </p>
                     {s.descricao && (
-                      <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-1">{s.descricao}</p>
+                      <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400 break-words">
+                        {s.descricao}
+                      </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-950 dark:text-white">
+                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-blue-50 dark:border-zinc-900">
+                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-950 dark:text-white whitespace-nowrap">
                       {formatCurrency(s.valor_padrao)}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => openEdit(s)}
-                      disabled={isBlocked}
-                      className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(s.id)}
-                      disabled={isBlocked}
-                      className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEdit(s)}
+                        disabled={isBlocked}
+                        className="p-1.5 rounded-lg text-zinc-500 hover:text-blue-600 cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(s.id)}
+                        disabled={isBlocked}
+                        className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -391,24 +400,29 @@ export const CatalogoView: React.FC<Props> = ({
           ) : (
             <div className="divide-y divide-blue-100 dark:divide-zinc-800">
               {pedidosCatalogo.map((p) => (
-                <div key={p.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                <div
+                  key={p.id}
+                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-snug text-zinc-500 dark:text-zinc-400">
                       <span className="font-mono font-bold text-zinc-950 dark:text-white">
                         Pedido #{p.numero_pedido}
                       </span>
                       <span>·</span>
-                      <span>{p.cliente_nome}</span>
+                      <span className="font-medium text-zinc-800 dark:text-zinc-200 break-words">
+                        {p.cliente_nome}
+                      </span>
                       <span>·</span>
                       <span className="font-mono tabular-nums">{formatDateTime(p.created_at)}</span>
                     </div>
-                    <p className="text-xs text-zinc-600 dark:text-zinc-300 mt-1">
+                    <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-300 break-words">
                       {p.forma_pagamento} · Status: <strong>{p.status}</strong> ·{' '}
                       {(p.itens || []).length} item(ns)
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-950 dark:text-white">
+                  <div className="flex flex-wrap items-center justify-between sm:justify-end gap-3 shrink-0">
+                    <span className="font-mono tabular-nums font-bold text-sm text-zinc-950 dark:text-white whitespace-nowrap">
                       {formatCurrency(p.valor_total)}
                     </span>
                     {p.status === 'AGUARDANDO_PAGAMENTO' && !p.venda_id && (
@@ -416,7 +430,7 @@ export const CatalogoView: React.FC<Props> = ({
                         type="button"
                         disabled={isBlocked || confirmingId === p.id}
                         onClick={() => handleConfirmOrderPayment(p)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>{confirmingId === p.id ? 'Confirmando...' : 'Confirmar Pagamento'}</span>

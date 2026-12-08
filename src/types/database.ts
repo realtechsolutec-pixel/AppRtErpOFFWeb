@@ -92,10 +92,13 @@ export interface PecaEstoque {
   id: string;
   user_id: string;
   codigo_sku: string;
+  referencia?: string | null;
   nome: string;
   categoria: string;
   fornecedor: string | null;
   localizacao: string | null;
+  numero_gaveta?: string | null;
+  numero_ampola?: string | null;
   quantidade: number;
   estoque_minimo: number;
   preco_custo: number;
@@ -151,6 +154,10 @@ export interface OrdemServico {
   codigo_rastreio_peca?: string | null;
   checklist_entrada?: string | null;
   observacoes_internas?: string | null;
+  observacoes_nota?: string | null;
+  valor_pix?: number | null;
+  valor_dinheiro?: number | null;
+  valor_cartao?: number | null;
   fotos_entrada?: unknown;
   fotos_saida?: unknown;
   assinatura_cliente?: string | null;
@@ -168,6 +175,9 @@ export interface TransacaoFinanceira {
   status: 'PENDENTE' | 'PAGO';
   valor: number;
   forma_pagamento: string;
+  valor_pix?: number | null;
+  valor_dinheiro?: number | null;
+  valor_cartao?: number | null;
   data_vencimento: string;
   data_pagamento: string | null;
   is_conta_fixa: boolean;

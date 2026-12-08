@@ -532,3 +532,47 @@ export function normalizeSearchText(value?: string | null): string {
     .trim();
 }
 
+export function parseDecimalInput(raw: string | number | null | undefined): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw >= 0 ? Math.round(raw * 100) / 100 : 0;
+  }
+  const str = String(raw || '').trim();
+  if (!str) return 0;
+  // Support Brazilian comma ("100,50" or "1.200,50") and standard dot ("100.50")
+  const hasComma = str.includes(',');
+  const cleaned = hasComma
+    ? str.replace(/\./g, '').replace(',', '.').replace(/[^0-9.]/g, '')
+    : str.replace(/[^0-9.]/g, '');
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) / 100 : 0;
+}
+
+export function formatMixedPaymentLabel(params: {
+  pix: number;
+  dinheiro: number;
+  cartao: number;
+  fallbackForma?: string;
+}): string {
+  const parts: Array<{key: string; label: string; value: number}> = [];
+  if (params.pix > 0) parts.push({key: 'PIX', label: 'Pix', value: params.pix});
+  if (params.dinheiro > 0) parts.push({key: 'DINHEIRO', label: 'Dinheiro', value: params.dinheiro});
+  if (params.cartao > 0) parts.push({key: 'CARTAO', label: 'Cartão', value: params.cartao});
+
+  if (parts.length === 0) return params.fallbackForma || 'PIX';
+  if (parts.length === 1) return parts[0].key;
+
+  const details = parts.map((p) => `${p.label}: ${formatCurrency(p.value)}`).join(' + ');
+  return `Misto (${details})`;
+}
+
+export function isSchemaColumnMissingError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const anyErr = err as {code?: string; message?: string};
+  const msg = (anyErr.message || '').toLowerCase();
+  return (
+    anyErr.code === 'PGRST204' ||
+    anyErr.code === '42703' ||
+    (msg.includes('column') && (msg.includes('schema cache') || msg.includes('does not exist')))
+  );
+}
+

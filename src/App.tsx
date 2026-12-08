@@ -938,6 +938,7 @@ export default function App() {
           os={printOs}
           venda={printVenda}
           transacao={printTransacao}
+          transacoes={transacoes}
           pecas={pecas}
           clientes={clientes}
           linkedOs={

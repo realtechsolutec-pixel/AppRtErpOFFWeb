@@ -249,11 +249,57 @@ function drawFooterAndSignatures(
   doc.text('RTerp · Desenvolvido por Realtech Soluções', pageWidth / 2, 290, {align: 'center'});
 }
 
+function resolveNoteBalloonText(
+  os?: OrdemServico | null,
+  transacao?: TransacaoFinanceira | null,
+): string {
+  const candidates = [
+    (os?.observacoes_nota || '').trim(),
+    (transacao?.observacoes || '').trim(),
+    (os?.observacoes_produto || '').trim(),
+  ].filter(Boolean);
+
+  const unique: string[] = [];
+  for (const text of candidates) {
+    if (!unique.some((existing) => existing.toLowerCase() === text.toLowerCase())) {
+      unique.push(text);
+    }
+  }
+  return unique.join('\n');
+}
+
+function buildPaymentDetailLines(
+  source?: {
+    forma_pagamento?: string | null;
+    valor_pix?: number | null;
+    valor_dinheiro?: number | null;
+    valor_cartao?: number | null;
+  } | null,
+): Array<{label: string; value: string}> {
+  if (!source) return [];
+  const lines: Array<{label: string; value: string}> = [];
+  if (source.forma_pagamento) {
+    lines.push({label: 'Forma de Pagamento', value: source.forma_pagamento});
+  }
+  const pix = Number(source.valor_pix || 0);
+  const dinheiro = Number(source.valor_dinheiro || 0);
+  const cartao = Number(source.valor_cartao || 0);
+  const splitParts: string[] = [];
+  if (pix > 0) splitParts.push(`Pix: ${formatCurrency(pix)}`);
+  if (dinheiro > 0) splitParts.push(`Dinheiro: ${formatCurrency(dinheiro)}`);
+  if (cartao > 0) splitParts.push(`Cartão: ${formatCurrency(cartao)}`);
+  if (splitParts.length > 0 && !(source.forma_pagamento || '').toLowerCase().includes('misto')) {
+    lines.push({label: 'Composição Recebida', value: splitParts.join(' · ')});
+  }
+  return lines;
+}
+
 export async function buildOsPdf(
   os: OrdemServico,
   config: ConfiguracoesOficina | null,
   kind: OsDocumentKind = 'os',
   clientAddress?: string | null,
+  linkedTransacao?: TransacaoFinanceira | null,
 ): Promise<{doc: jsPDF; fileName: string; message: string}> {
   const doc = new jsPDF({unit: 'mm', format: 'a4'});
   const logoData = await tryLoadLogoDataUrl(config?.logo_url);
@@ -305,9 +351,6 @@ export async function buildOsPdf(
   if (os.acessorios_entregues) {
     equipLines.push({label: 'Acessórios Entregues', value: os.acessorios_entregues});
   }
-  if (os.observacoes_produto) {
-    equipLines.push({label: 'Observações', value: os.observacoes_produto});
-  }
   if (os.tipo_atendimento === 'AUTORIZADA') {
     equipLines.push({
       label: 'Garantia Autorizada',
@@ -326,7 +369,21 @@ export async function buildOsPdf(
   }
   finLines.push({label: 'VALOR TOTAL', value: formatCurrency(os.valor_total)});
 
-  y = drawSectionBox(doc, y, 'Resumo Financeiro', finLines);
+  const paymentLines = buildPaymentDetailLines(
+    linkedTransacao || {
+      valor_pix: os.valor_pix,
+      valor_dinheiro: os.valor_dinheiro,
+      valor_cartao: os.valor_cartao,
+    },
+  );
+  finLines.push(...paymentLines);
+
+  y = drawSectionBox(doc, y, 'Resumo Financeiro & Pagamento', finLines);
+
+  const noteText = resolveNoteBalloonText(os, linkedTransacao);
+  if (noteText) {
+    y = drawSectionBox(doc, y, 'Observações da Nota de Serviço', [{label: '', value: noteText}]);
+  }
 
   drawFooterAndSignatures(doc, y, config, os.cliente_nome);
 
@@ -420,10 +477,11 @@ export async function buildVendaPdf(
     totalLines.push({label: 'Desconto', value: `- ${formatCurrency(venda.desconto)}`});
   }
   totalLines.push({label: 'VALOR TOTAL', value: formatCurrency(venda.valor_total)});
-  if (venda.observacoes) {
-    totalLines.push({label: 'Observações', value: venda.observacoes});
-  }
   y = drawSectionBox(doc, y, 'Totais da Venda', totalLines);
+
+  if (venda.observacoes?.trim()) {
+    y = drawSectionBox(doc, y, 'Observações da Nota', [{label: '', value: venda.observacoes.trim()}]);
+  }
 
   drawFooterAndSignatures(doc, y, config, venda.cliente_nome);
 
@@ -443,7 +501,7 @@ export async function buildNotaServicoTransacaoPdf(
   linkedOs?: OrdemServico | null,
 ): Promise<{doc: jsPDF; fileName: string; message: string}> {
   if (linkedOs) {
-    return buildOsPdf(linkedOs, config, 'nota_servico');
+    return buildOsPdf(linkedOs, config, 'nota_servico', undefined, transacao);
   }
 
   const doc = new jsPDF({unit: 'mm', format: 'a4'});
@@ -463,13 +521,19 @@ export async function buildNotaServicoTransacaoPdf(
   y = drawSectionBox(doc, y, 'Discriminação do Serviço', [
     {label: 'Descrição', value: transacao.descricao},
     {label: 'Categoria', value: transacao.categoria || 'Serviços / Reparo'},
-    {label: 'Situação', value: `${transacao.status === 'PAGO' ? 'Pago / Quitado' : 'Pendente'} · ${transacao.forma_pagamento || 'PIX'}`},
+    {label: 'Situação', value: `${transacao.status === 'PAGO' ? 'Pago / Quitado' : 'Pendente'}`},
+    ...buildPaymentDetailLines(transacao),
     {label: 'Vencimento', value: formatDate(transacao.data_vencimento)},
     ...(transacao.data_pagamento
       ? [{label: 'Data de Pagamento', value: formatDate(transacao.data_pagamento)}]
       : []),
-    ...(transacao.observacoes ? [{label: 'Observações', value: transacao.observacoes}] : []),
   ]);
+
+  if (transacao.observacoes?.trim()) {
+    y = drawSectionBox(doc, y, 'Observações da Nota de Serviço', [
+      {label: '', value: transacao.observacoes.trim()},
+    ]);
+  }
 
   y = drawSectionBox(doc, y, 'Valor Total', [
     {label: 'VALOR DO SERVIÇO', value: formatCurrency(transacao.valor)},

@@ -40,12 +40,14 @@ import {
   isOsFinancialStatus,
   isOsPaidStatus,
   isProductByMeter,
+  isSchemaColumnMissingError,
   normalizeSearchText,
   OS_PRIORIDADE_META,
   resolveOsStatusMeta,
   todayIsoDate,
 } from '../lib/formatters';
 import {STATUS_OS_SQL_SCRIPT} from '../lib/statusOsSql';
+import {ESTOQUE_FINANCEIRO_OS_SQL_SCRIPT} from '../lib/estoqueOsSql';
 import {
   buildOsPdf,
   sharePdfViaWhatsApp,
@@ -136,6 +138,7 @@ export const OrdensServicoView: React.FC<Props> = ({
   const [shareFeedback, setShareFeedback] = useState<WhatsAppShareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsStatusSqlUpdate, setNeedsStatusSqlUpdate] = useState(false);
+  const [needsSequenceSqlUpdate, setNeedsSequenceSqlUpdate] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
   const [modoServico, setModoServico] = useState<'equipamento' | 'servico'>('equipamento');
   const [selectedMaterialId, setSelectedMaterialId] = useState('');
@@ -164,6 +167,7 @@ export const OrdensServicoView: React.FC<Props> = ({
   const [diagnosticoTecnico, setDiagnosticoTecnico] = useState('');
   const [pecasUtilizadas, setPecasUtilizadas] = useState('');
   const [observacoesProduto, setObservacoesProduto] = useState('');
+  const [observacoesNota, setObservacoesNota] = useState('');
   const [fotosUrls, setFotosUrls] = useState<string[]>([]);
   const [status, setStatus] = useState<OsStatus>('ABERTA');
   const [prioridade, setPrioridade] = useState<OsPrioridade>('NORMAL');
@@ -310,6 +314,7 @@ export const OrdensServicoView: React.FC<Props> = ({
     setDiagnosticoTecnico('');
     setPecasUtilizadas('');
     setObservacoesProduto('');
+    setObservacoesNota('');
     setFotosUrls([]);
     setStatus('ABERTA');
     setPrioridade('NORMAL');
@@ -354,6 +359,7 @@ export const OrdensServicoView: React.FC<Props> = ({
     setDiagnosticoTecnico('');
     setPecasUtilizadas(prefillDraft.pecas_utilizadas || '');
     setObservacoesProduto('');
+    setObservacoesNota('');
     setFotosUrls([]);
     setStatus('ABERTA');
     setPrioridade(prefillDraft.prioridade || 'NORMAL');
@@ -398,6 +404,7 @@ export const OrdensServicoView: React.FC<Props> = ({
     setDiagnosticoTecnico(os.diagnostico_tecnico || '');
     setPecasUtilizadas(os.pecas_utilizadas || '');
     setObservacoesProduto(os.observacoes_produto || '');
+    setObservacoesNota(os.observacoes_nota || '');
     setFotosUrls(os.fotos_urls || []);
     setStatus(os.status);
     setPrioridade(os.prioridade);
@@ -460,7 +467,14 @@ export const OrdensServicoView: React.FC<Props> = ({
     setError(null);
     setShareFeedback(null);
     try {
-      const {doc, fileName, message} = await buildOsPdf(os, config, kind, resolveOsAddress(os));
+      const linkedTrans = transacoes.find((t) => t.os_id === os.id && t.tipo === 'RECEBER') || null;
+      const {doc, fileName, message} = await buildOsPdf(
+        os,
+        config,
+        kind,
+        resolveOsAddress(os),
+        linkedTrans,
+      );
       const result = await sharePdfViaWhatsApp({
         doc,
         fileName,
@@ -596,14 +610,10 @@ export const OrdensServicoView: React.FC<Props> = ({
         effectiveClienteId = newCli.id;
       }
 
-      const nextNum =
-        editing?.numero_os ??
-        (ordens.length > 0 ? Math.max(...ordens.map((o) => o.numero_os)) + 1 : 1001);
-
       const parsedGarantia = parseInt(garantiaDias, 10);
-      const payload = {
+      // Do NOT generate numero_os on frontend — Supabase SEQUENCE + TRIGGER assigns a unique sequential number on INSERT
+      const basePayload: Record<string, unknown> = {
         user_id: ownerId,
-        numero_os: nextNum,
         cliente_id: effectiveClienteId,
         cliente_nome: cleanNome,
         cliente_telefone: cleanTel || null,
@@ -621,6 +631,7 @@ export const OrdensServicoView: React.FC<Props> = ({
         diagnostico_tecnico: diagnosticoTecnico.trim() || null,
         pecas_utilizadas: pecasUtilizadas.trim() || null,
         observacoes_produto: observacoesProduto.trim() || '',
+        observacoes_nota: observacoesNota.trim() || null,
         observacoes_internas: upsertAddressInObs(editing?.observacoes_internas, cleanAddr),
         fotos_urls: Array.isArray(fotosUrls) ? fotosUrls : [],
         status: effectiveStatus,
@@ -643,20 +654,49 @@ export const OrdensServicoView: React.FC<Props> = ({
       };
 
       let savedOsId = editing?.id || '';
+      let savedNumeroOs = editing?.numero_os ?? 0;
+
       if (editing) {
         const {error: upErr} = await supabase
           .from('ordens_servico')
-          .update(payload)
+          .update(basePayload)
           .eq('id', editing.id);
-        if (upErr) throw upErr;
+        if (upErr) {
+          if (isSchemaColumnMissingError(upErr)) {
+            const {observacoes_nota: _n, ...safePayload} = basePayload;
+            const {error: retryErr} = await supabase
+              .from('ordens_servico')
+              .update(safePayload)
+              .eq('id', editing.id);
+            if (retryErr) throw retryErr;
+          } else {
+            throw upErr;
+          }
+        }
       } else {
         const {data: inserted, error: inErr} = await supabase
           .from('ordens_servico')
-          .insert(payload)
-          .select('id')
+          .insert(basePayload)
+          .select('id, numero_os')
           .single();
-        if (inErr) throw inErr;
-        savedOsId = inserted.id;
+        if (inErr) {
+          if (isSchemaColumnMissingError(inErr)) {
+            const {observacoes_nota: _n, ...safePayload} = basePayload;
+            const {data: retryInserted, error: retryErr} = await supabase
+              .from('ordens_servico')
+              .insert(safePayload)
+              .select('id, numero_os')
+              .single();
+            if (retryErr) throw retryErr;
+            savedOsId = retryInserted.id;
+            savedNumeroOs = retryInserted.numero_os;
+          } else {
+            throw inErr;
+          }
+        } else {
+          savedOsId = inserted.id;
+          savedNumeroOs = inserted.numero_os;
+        }
       }
 
       const isFinancialTarget = isOsFinancialStatus(effectiveStatus, customStatuses);
@@ -683,6 +723,7 @@ export const OrdensServicoView: React.FC<Props> = ({
               valor: computedTotal,
               status: isPaidTarget ? 'PAGO' : 'PENDENTE',
               data_pagamento: isPaidTarget ? todayIsoDate() : null,
+              ...(observacoesNota.trim() ? {observacoes: observacoesNota.trim()} : {}),
             })
             .eq('id', existingFin.id);
           if (finUpErr) throw finUpErr;
@@ -690,7 +731,7 @@ export const OrdensServicoView: React.FC<Props> = ({
           const {error: finInErr} = await supabase.from('transacoes_financeiras').insert({
             user_id: ownerId,
             os_id: savedOsId,
-            descricao: `OS #${nextNum} - ${cleanNome}`,
+            descricao: `OS #${savedNumeroOs} - ${cleanNome}`,
             categoria: 'Serviços / Reparo',
             tipo: 'RECEBER',
             escopo: 'LOJA',
@@ -700,21 +741,34 @@ export const OrdensServicoView: React.FC<Props> = ({
             data_vencimento: todayIsoDate(),
             data_pagamento: isPaidTarget ? todayIsoDate() : null,
             is_conta_fixa: false,
-            observacoes: `Lançamento vinculado à OS #${nextNum} (${resolveOsStatusMeta(effectiveStatus, customStatuses).label})`,
+            observacoes:
+              observacoesNota.trim() ||
+              `Lançamento vinculado à OS #${savedNumeroOs} (${resolveOsStatusMeta(effectiveStatus, customStatuses).label})`,
           });
           if (finInErr) throw finInErr;
         }
       }
 
       setNeedsStatusSqlUpdate(false);
+      setNeedsSequenceSqlUpdate(false);
       setModalOpen(false);
       await onRefresh();
     } catch (err) {
       const anyErr = err as {code?: string; message?: string};
       if (anyErr?.code === '23514' || anyErr?.message?.includes('ordens_servico_status_check')) {
         setNeedsStatusSqlUpdate(true);
+        setNeedsSequenceSqlUpdate(false);
         setError(
           'Seu banco Supabase ainda usa a restrição antiga de status. Execute o script SQL exibido abaixo no SQL Editor do Supabase para liberar todos os status.',
+        );
+      } else if (
+        anyErr?.code === '23502' &&
+        (anyErr?.message || '').toLowerCase().includes('numero_os')
+      ) {
+        setNeedsSequenceSqlUpdate(true);
+        setNeedsStatusSqlUpdate(false);
+        setError(
+          'Execute o script SQL de sequência abaixo no SQL Editor do Supabase para que o banco gere o numero_os automaticamente sem repetições.',
         );
       } else {
         setError(extractErrorMessage(err));
@@ -1240,15 +1294,17 @@ export const OrdensServicoView: React.FC<Props> = ({
             {error && (
               <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-700 dark:text-red-300 space-y-2">
                 <p>{error}</p>
-                {needsStatusSqlUpdate && (
+                {(needsStatusSqlUpdate || needsSequenceSqlUpdate) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/80 dark:bg-zinc-900 p-2 border border-red-200 dark:border-red-800">
-                    <code className="text-[11px] font-mono break-all text-zinc-800 dark:text-zinc-200">
-                      {FINALIZADO_SQL_FIX}
+                    <code className="text-[11px] font-mono break-all text-zinc-800 dark:text-zinc-200 max-h-28 overflow-y-auto">
+                      {needsSequenceSqlUpdate ? ESTOQUE_FINANCEIRO_OS_SQL_SCRIPT : FINALIZADO_SQL_FIX}
                     </code>
                     <button
                       type="button"
                       onClick={async () => {
-                        await navigator.clipboard?.writeText(FINALIZADO_SQL_FIX);
+                        await navigator.clipboard?.writeText(
+                          needsSequenceSqlUpdate ? ESTOQUE_FINANCEIRO_OS_SQL_SCRIPT : FINALIZADO_SQL_FIX,
+                        );
                         setCopiedSql(true);
                         setTimeout(() => setCopiedSql(false), 2000);
                       }}
@@ -1772,16 +1828,30 @@ export const OrdensServicoView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                  Observações do Produto / Estado Físico
-                </label>
-                <input
-                  type="text"
-                  value={observacoesProduto}
-                  onChange={(e) => setObservacoesProduto(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                    Observações do Produto / Estado Físico
+                  </label>
+                  <input
+                    type="text"
+                    value={observacoesProduto}
+                    onChange={(e) => setObservacoesProduto(e.target.value)}
+                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-blue-800 dark:text-blue-300 mb-1">
+                    Observações da Nota de Serviço (PDF / Impressão)
+                  </label>
+                  <input
+                    type="text"
+                    value={observacoesNota}
+                    onChange={(e) => setObservacoesNota(e.target.value)}
+                    placeholder="Recado, garantia especial ou detalhe da nota..."
+                    className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                  />
+                </div>
               </div>
 
               {/* Fotos */}

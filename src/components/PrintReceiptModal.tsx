@@ -39,6 +39,7 @@ interface Props {
   config: ConfiguracoesOficina | null;
   pecas?: PecaEstoque[];
   clientes?: Cliente[];
+  transacoes?: TransacaoFinanceira[];
   os?: OrdemServico | null;
   venda?: Venda | null;
   transacao?: TransacaoFinanceira | null;
@@ -51,6 +52,7 @@ export const PrintReceiptModal: React.FC<Props> = ({
   config,
   pecas = [],
   clientes = [],
+  transacoes = [],
   os,
   venda,
   transacao,
@@ -77,6 +79,11 @@ export const PrintReceiptModal: React.FC<Props> = ({
   }, [format]);
 
   const effectiveOs = os || (transacao && linkedOs ? linkedOs : null);
+  const effectiveTransacao =
+    transacao ||
+    (effectiveOs
+      ? transacoes.find((t) => t.os_id === effectiveOs.id && t.tipo === 'RECEBER') || null
+      : null);
   const isNotaTransacao = Boolean(transacao && !effectiveOs);
 
   if (!effectiveOs && !venda && !transacao) return null;
@@ -111,13 +118,50 @@ export const PrintReceiptModal: React.FC<Props> = ({
       ).trim()
     : '';
 
+  const osPaymentSummary = (() => {
+    if (!effectiveOs) return '';
+    const forma = (effectiveTransacao?.forma_pagamento || '').trim();
+    const pix = Number(effectiveTransacao?.valor_pix ?? effectiveOs.valor_pix ?? 0);
+    const dinheiro = Number(effectiveTransacao?.valor_dinheiro ?? effectiveOs.valor_dinheiro ?? 0);
+    const cartao = Number(effectiveTransacao?.valor_cartao ?? effectiveOs.valor_cartao ?? 0);
+    const split: string[] = [];
+    if (pix > 0) split.push(`Pix: ${formatCurrency(pix)}`);
+    if (dinheiro > 0) split.push(`Dinheiro: ${formatCurrency(dinheiro)}`);
+    if (cartao > 0) split.push(`Cartão: ${formatCurrency(cartao)}`);
+    if (forma && forma.toLowerCase().includes('misto')) return forma;
+    if (split.length > 0) return forma ? `${forma} (${split.join(' · ')})` : split.join(' · ');
+    return forma;
+  })();
+
+  const osNoteBalloon = (() => {
+    if (!effectiveOs) return '';
+    const candidates = [
+      (effectiveOs.observacoes_nota || '').trim(),
+      (effectiveTransacao?.observacoes || '').trim(),
+      (effectiveOs.observacoes_produto || '').trim(),
+    ].filter(Boolean);
+    const unique: string[] = [];
+    for (const txt of candidates) {
+      if (!unique.some((u) => u.toLowerCase() === txt.toLowerCase())) {
+        unique.push(txt);
+      }
+    }
+    return unique.join('\n');
+  })();
+
   const handlePrint = () => {
     window.print();
   };
 
   const generateCurrentPdf = async () => {
     if (effectiveOs) {
-      return buildOsPdf(effectiveOs, config, activeOsKind, resolvedClientAddress);
+      return buildOsPdf(
+        effectiveOs,
+        config,
+        activeOsKind,
+        resolvedClientAddress,
+        effectiveTransacao,
+      );
     }
     if (venda) {
       return buildVendaPdf(venda, config, pecas);
@@ -401,11 +445,6 @@ export const PrintReceiptModal: React.FC<Props> = ({
                       <strong>Material Usado / Peças:</strong> {effectiveOs.pecas_utilizadas}
                     </p>
                   )}
-                  {effectiveOs.observacoes_produto && (
-                    <p>
-                      <strong>Observações:</strong> {effectiveOs.observacoes_produto}
-                    </p>
-                  )}
                   {effectiveOs.tipo_atendimento === 'AUTORIZADA' && (
                     <div className="pt-2 border-t border-neutral-200 grid grid-cols-2 gap-2">
                       <p>
@@ -425,7 +464,7 @@ export const PrintReceiptModal: React.FC<Props> = ({
                   )}
                 </div>
 
-                <div className="border border-neutral-300 p-3">
+                <div className="border border-neutral-300 p-3 space-y-2">
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="border-b border-neutral-300">
@@ -456,7 +495,21 @@ export const PrintReceiptModal: React.FC<Props> = ({
                       </tr>
                     </tbody>
                   </table>
+                  {osPaymentSummary && (
+                    <p className="pt-2 border-t border-neutral-200 text-xs">
+                      <strong>Pagamento:</strong> {osPaymentSummary}
+                    </p>
+                  )}
                 </div>
+
+                {osNoteBalloon && (
+                  <div className="rounded-xl border-2 border-neutral-800 bg-neutral-50 p-3 space-y-1">
+                    <p className="font-bold uppercase text-[10px] text-neutral-700">
+                      Observações da Nota de Serviço
+                    </p>
+                    <p className="whitespace-pre-line text-xs text-black">{osNoteBalloon}</p>
+                  </div>
+                )}
               </>
             ) : venda ? (
               <>
@@ -518,6 +571,15 @@ export const PrintReceiptModal: React.FC<Props> = ({
                     </p>
                   </div>
                 </div>
+
+                {venda.observacoes && (
+                  <div className="rounded-xl border-2 border-neutral-800 bg-neutral-50 p-3 space-y-1">
+                    <p className="font-bold uppercase text-[10px] text-neutral-700">
+                      Observações da Nota
+                    </p>
+                    <p className="whitespace-pre-line text-xs text-black">{venda.observacoes}</p>
+                  </div>
+                )}
               </>
             ) : isNotaTransacao && transacao ? (
               <>
@@ -540,12 +602,16 @@ export const PrintReceiptModal: React.FC<Props> = ({
                       <strong>Data:</strong> {formatDate(transacao.data_pagamento || transacao.data_vencimento)}
                     </p>
                   </div>
-                  {transacao.observacoes && (
-                    <p>
-                      <strong>Observações:</strong> {transacao.observacoes}
-                    </p>
-                  )}
                 </div>
+
+                {transacao.observacoes && (
+                  <div className="rounded-xl border-2 border-neutral-800 bg-neutral-50 p-3 space-y-1">
+                    <p className="font-bold uppercase text-[10px] text-neutral-700">
+                      Observações da Nota de Serviço
+                    </p>
+                    <p className="whitespace-pre-line text-xs text-black">{transacao.observacoes}</p>
+                  </div>
+                )}
 
                 <div className="border border-neutral-300 p-3 flex items-center justify-between font-mono tabular-nums">
                   <span className="font-sans font-bold text-sm">VALOR TOTAL DO SERVIÇO</span>
@@ -682,8 +748,19 @@ export const PrintReceiptModal: React.FC<Props> = ({
                     <span>TOTAL:</span>
                     <span>{formatCurrency(effectiveOs.valor_total)}</span>
                   </div>
-                  <p className="text-[10px] pt-1">Garantia: {effectiveOs.garantia_dias} dias</p>
+                  {osPaymentSummary && (
+                    <p className="text-[10px] pt-1 font-sans">
+                      <strong>PGTO:</strong> {osPaymentSummary}
+                    </p>
+                  )}
+                  <p className="text-[10px] pt-0.5">Garantia: {effectiveOs.garantia_dias} dias</p>
                 </div>
+                {osNoteBalloon && (
+                  <div className="border border-black p-1.5 text-[10px] font-sans space-y-0.5">
+                    <p className="font-bold uppercase">OBS. DA NOTA:</p>
+                    <p className="whitespace-pre-line">{osNoteBalloon}</p>
+                  </div>
+                )}
               </>
             ) : venda ? (
               <>
@@ -736,6 +813,12 @@ export const PrintReceiptModal: React.FC<Props> = ({
                     <span>{formatCurrency(venda.valor_total)}</span>
                   </div>
                 </div>
+                {venda.observacoes && (
+                  <div className="border border-black p-1.5 text-[10px] font-sans space-y-0.5">
+                    <p className="font-bold uppercase">OBS. DA NOTA:</p>
+                    <p className="whitespace-pre-line">{venda.observacoes}</p>
+                  </div>
+                )}
               </>
             ) : isNotaTransacao && transacao ? (
               <>
@@ -750,8 +833,8 @@ export const PrintReceiptModal: React.FC<Props> = ({
                     <strong>PGTO:</strong> {transacao.forma_pagamento || 'PIX'} ({transacao.status})
                   </p>
                   {transacao.observacoes && (
-                    <p>
-                      <strong>OBS:</strong> {transacao.observacoes}
+                    <p className="whitespace-pre-line">
+                      <strong>OBS. DA NOTA:</strong> {transacao.observacoes}
                     </p>
                   )}
                 </div>

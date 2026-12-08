@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileText,
   Lock,
+  MessageSquareText,
   Pencil,
   Plus,
   Printer,
@@ -33,9 +34,12 @@ import {
   type FinanceiroOsTabKey,
   formatCurrency,
   formatDate,
+  formatMixedPaymentLabel,
   getOsStatusOptions,
   isOsPaidStatus,
+  isSchemaColumnMissingError,
   normalizeSearchText,
+  parseDecimalInput,
   resolveOsStatusMeta,
   todayIsoDate,
 } from '../lib/formatters';
@@ -157,6 +161,9 @@ export const FinanceiroView: React.FC<Props> = ({
   const [status, setStatus] = useState<'PENDENTE' | 'PAGO'>('PAGO');
   const [valor, setValor] = useState('');
   const [formaPagamento, setFormaPagamento] = useState('PIX');
+  const [pixValorStr, setPixValorStr] = useState('');
+  const [dinheiroValorStr, setDinheiroValorStr] = useState('');
+  const [cartaoValorStr, setCartaoValorStr] = useState('');
   const [dataVencimento, setDataVencimento] = useState(todayIsoDate());
   const [dataPagamento, setDataPagamento] = useState(todayIsoDate());
   const [isContaFixa, setIsContaFixa] = useState(false);
@@ -167,7 +174,38 @@ export const FinanceiroView: React.FC<Props> = ({
   const [shareFeedback, setShareFeedback] = useState<WhatsAppShareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // OS Receive / Nota de Serviço Modal (with 100% editable mixed payment + Observações balloon)
+  const [osPayModalOs, setOsPayModalOs] = useState<OrdemServico | null>(null);
+  const [osPayTargetStatus, setOsPayTargetStatus] = useState<OsStatus>('FINALIZADO_PAGO_ENTREGUE');
+  const [osPayPixStr, setOsPayPixStr] = useState('');
+  const [osPayDinheiroStr, setOsPayDinheiroStr] = useState('');
+  const [osPayCartaoStr, setOsPayCartaoStr] = useState('');
+  const [osPayObsNota, setOsPayObsNota] = useState('');
+  const [osPaySaving, setOsPaySaving] = useState(false);
+
   const statusOptions = useMemo(() => getOsStatusOptions(customStatuses), [customStatuses]);
+
+  const mixedLaunchSum = useMemo(
+    () =>
+      Math.round(
+        (parseDecimalInput(pixValorStr) +
+          parseDecimalInput(dinheiroValorStr) +
+          parseDecimalInput(cartaoValorStr)) *
+          100,
+      ) / 100,
+    [pixValorStr, dinheiroValorStr, cartaoValorStr],
+  );
+
+  const osPayMixedSum = useMemo(
+    () =>
+      Math.round(
+        (parseDecimalInput(osPayPixStr) +
+          parseDecimalInput(osPayDinheiroStr) +
+          parseDecimalInput(osPayCartaoStr)) *
+          100,
+      ) / 100,
+    [osPayPixStr, osPayDinheiroStr, osPayCartaoStr],
+  );
 
   const ordensById = useMemo(() => {
     const map = new Map<string, OrdemServico>();
@@ -339,30 +377,69 @@ export const FinanceiroView: React.FC<Props> = ({
     return {recebido, pago, saldo: recebido - pago, aReceber, aPagar};
   }, [transacoes, escopoFilter]);
 
-  const syncTransactionForOs = async (os: OrdemServico, nextStatus: OsStatus) => {
+  const syncTransactionForOs = async (
+    os: OrdemServico,
+    nextStatus: OsStatus,
+    paymentOverride?: {
+      pix: number;
+      dinheiro: number;
+      cartao: number;
+      formaLabel: string;
+      observacoesNota: string;
+    },
+  ) => {
     const isPaid = isOsPaidStatus(nextStatus);
     const statusLabel = resolveOsStatusMeta(nextStatus, customStatuses).label;
     const {data: existingFin} = await supabase
       .from('transacoes_financeiras')
-      .select('id')
+      .select('id, forma_pagamento, observacoes')
       .eq('os_id', os.id)
       .eq('tipo', 'RECEBER')
       .limit(1)
       .maybeSingle();
 
+    const mixedSum = paymentOverride
+      ? paymentOverride.pix + paymentOverride.dinheiro + paymentOverride.cartao
+      : 0;
+    const osTotal = Number(os.valor_total || 0);
+    const finalValor = mixedSum > 0 ? mixedSum : osTotal;
+    const obsText = paymentOverride
+      ? paymentOverride.observacoesNota.trim()
+      : existingFin?.observacoes || `Atualizado pelo Financeiro (${statusLabel})`;
+
     if (existingFin) {
+      const fullUpdate: Record<string, unknown> = {
+        status: isPaid ? 'PAGO' : 'PENDENTE',
+        data_pagamento: isPaid ? todayIsoDate() : null,
+        valor: finalValor,
+        observacoes: obsText,
+      };
+      if (paymentOverride) {
+        fullUpdate.forma_pagamento = paymentOverride.formaLabel;
+        fullUpdate.valor_pix = paymentOverride.pix;
+        fullUpdate.valor_dinheiro = paymentOverride.dinheiro;
+        fullUpdate.valor_cartao = paymentOverride.cartao;
+      }
+
       const {error: finErr} = await supabase
         .from('transacoes_financeiras')
-        .update({
-          status: isPaid ? 'PAGO' : 'PENDENTE',
-          data_pagamento: isPaid ? todayIsoDate() : null,
-          valor: Number(os.valor_total || 0),
-          observacoes: `Atualizado pelo Financeiro (${statusLabel})`,
-        })
+        .update(fullUpdate)
         .eq('id', existingFin.id);
-      if (finErr) throw finErr;
-    } else if (Number(os.valor_total || 0) > 0) {
-      const {error: finInErr} = await supabase.from('transacoes_financeiras').insert({
+
+      if (finErr) {
+        if (isSchemaColumnMissingError(finErr) && paymentOverride) {
+          const {valor_pix: _p, valor_dinheiro: _d, valor_cartao: _c, ...safeUpdate} = fullUpdate;
+          const {error: retryErr} = await supabase
+            .from('transacoes_financeiras')
+            .update(safeUpdate)
+            .eq('id', existingFin.id);
+          if (retryErr) throw retryErr;
+        } else {
+          throw finErr;
+        }
+      }
+    } else if (finalValor > 0 || paymentOverride) {
+      const fullInsert: Record<string, unknown> = {
         user_id: ownerId,
         os_id: os.id,
         descricao: `OS #${os.numero_os} - ${os.cliente_nome}`,
@@ -370,14 +447,30 @@ export const FinanceiroView: React.FC<Props> = ({
         tipo: 'RECEBER',
         escopo: 'LOJA',
         status: isPaid ? 'PAGO' : 'PENDENTE',
-        valor: Number(os.valor_total || 0),
-        forma_pagamento: 'PIX',
+        valor: finalValor,
+        forma_pagamento: paymentOverride?.formaLabel || 'PIX',
+        valor_pix: paymentOverride?.pix ?? 0,
+        valor_dinheiro: paymentOverride?.dinheiro ?? 0,
+        valor_cartao: paymentOverride?.cartao ?? 0,
         data_vencimento: todayIsoDate(),
         data_pagamento: isPaid ? todayIsoDate() : null,
         is_conta_fixa: false,
-        observacoes: `Lançamento vinculado à OS #${os.numero_os} (${statusLabel})`,
-      });
-      if (finInErr) throw finInErr;
+        observacoes:
+          obsText || `Lançamento vinculado à OS #${os.numero_os} (${statusLabel})`,
+      };
+
+      const {error: finInErr} = await supabase.from('transacoes_financeiras').insert(fullInsert);
+      if (finInErr) {
+        if (isSchemaColumnMissingError(finInErr)) {
+          const {valor_pix: _p, valor_dinheiro: _d, valor_cartao: _c, ...safeInsert} = fullInsert;
+          const {error: retryErr} = await supabase
+            .from('transacoes_financeiras')
+            .insert(safeInsert);
+          if (retryErr) throw retryErr;
+        } else {
+          throw finInErr;
+        }
+      }
     }
   };
 
@@ -405,13 +498,125 @@ export const FinanceiroView: React.FC<Props> = ({
     }
   };
 
+  const openOsReceiveModal = (os: OrdemServico, preferredStatus?: OsStatus) => {
+    const linked = (transacoesByOsId.get(os.id) || []).find((t) => t.tipo === 'RECEBER');
+    setOsPayModalOs(os);
+    setOsPayTargetStatus(preferredStatus || (isOsPaidStatus(os.status) ? os.status : 'FINALIZADO_PAGO_ENTREGUE'));
+
+    const existingPix = Number(linked?.valor_pix ?? os.valor_pix ?? 0);
+    const existingDin = Number(linked?.valor_dinheiro ?? os.valor_dinheiro ?? 0);
+    const existingCar = Number(linked?.valor_cartao ?? os.valor_cartao ?? 0);
+
+    if (existingPix > 0 || existingDin > 0 || existingCar > 0) {
+      setOsPayPixStr(existingPix > 0 ? String(existingPix).replace('.', ',') : '');
+      setOsPayDinheiroStr(existingDin > 0 ? String(existingDin).replace('.', ',') : '');
+      setOsPayCartaoStr(existingCar > 0 ? String(existingCar).replace('.', ',') : '');
+    } else {
+      const formaUpper = (linked?.forma_pagamento || 'PIX').toUpperCase();
+      const osVal = Number(os.valor_total || 0);
+      const valStr = osVal > 0 ? String(osVal).replace('.', ',') : '';
+      if (formaUpper.includes('DINHEIRO')) {
+        setOsPayPixStr('');
+        setOsPayDinheiroStr(valStr);
+        setOsPayCartaoStr('');
+      } else if (formaUpper.includes('CARTAO') || formaUpper.includes('CARTÃO')) {
+        setOsPayPixStr('');
+        setOsPayDinheiroStr('');
+        setOsPayCartaoStr(valStr);
+      } else {
+        setOsPayPixStr(valStr);
+        setOsPayDinheiroStr('');
+        setOsPayCartaoStr('');
+      }
+    }
+
+    const existingNote =
+      (os.observacoes_nota || '').trim() ||
+      (linked?.observacoes && !linked.observacoes.startsWith('Lançamento vinculado à OS') && !linked.observacoes.startsWith('Atualizado pelo Financeiro')
+        ? linked.observacoes
+        : '');
+    setOsPayObsNota(existingNote);
+    setError(null);
+  };
+
+  const handleSaveOsPaymentModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!osPayModalOs || isBlocked) return;
+    setOsPaySaving(true);
+    setError(null);
+    try {
+      const pix = parseDecimalInput(osPayPixStr);
+      const dinheiro = parseDecimalInput(osPayDinheiroStr);
+      const cartao = parseDecimalInput(osPayCartaoStr);
+      const formaLabel = formatMixedPaymentLabel({
+        pix,
+        dinheiro,
+        cartao,
+        fallbackForma: 'PIX',
+      });
+      const noteClean = osPayObsNota.trim();
+      const isPaid = isOsPaidStatus(osPayTargetStatus);
+
+      const fullOsUpdate: Record<string, unknown> = {
+        status: osPayTargetStatus,
+        data_saida: isPaid
+          ? osPayModalOs.data_saida || new Date().toISOString()
+          : osPayModalOs.data_saida,
+        observacoes_nota: noteClean || null,
+        valor_pix: pix,
+        valor_dinheiro: dinheiro,
+        valor_cartao: cartao,
+      };
+
+      const {error: osErr} = await supabase
+        .from('ordens_servico')
+        .update(fullOsUpdate)
+        .eq('id', osPayModalOs.id);
+
+      if (osErr) {
+        if (isSchemaColumnMissingError(osErr)) {
+          const {
+            observacoes_nota: _n,
+            valor_pix: _p,
+            valor_dinheiro: _d,
+            valor_cartao: _c,
+            ...safeOsUpdate
+          } = fullOsUpdate;
+          const {error: retryErr} = await supabase
+            .from('ordens_servico')
+            .update(safeOsUpdate)
+            .eq('id', osPayModalOs.id);
+          if (retryErr) throw retryErr;
+        } else {
+          throw osErr;
+        }
+      }
+
+      await syncTransactionForOs(osPayModalOs, osPayTargetStatus, {
+        pix,
+        dinheiro,
+        cartao,
+        formaLabel,
+        observacoesNota: noteClean,
+      });
+
+      setOsPayModalOs(null);
+      await onRefresh();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setOsPaySaving(false);
+    }
+  };
+
   const handleShareOsFromFinanceiro = async (os: OrdemServico) => {
     setSharingId(os.id);
     setError(null);
     setShareFeedback(null);
     try {
       const kind: OsDocumentKind = isOsPaidStatus(os.status) ? 'nota_servico' : 'os';
-      const {doc, fileName, message} = await buildOsPdf(os, config, kind);
+      const linkedTrans = (transacoesByOsId.get(os.id) || []).find((t) => t.tipo === 'RECEBER') || null;
+      const {doc, fileName, message} = await buildOsPdf(os, config, kind, undefined, linkedTrans);
       const result = await sharePdfViaWhatsApp({
         doc,
         fileName,
@@ -461,6 +666,9 @@ export const FinanceiroView: React.FC<Props> = ({
     setStatus('PAGO');
     setValor('');
     setFormaPagamento('PIX');
+    setPixValorStr('');
+    setDinheiroValorStr('');
+    setCartaoValorStr('');
     setDataVencimento(todayIsoDate());
     setDataPagamento(todayIsoDate());
     setIsContaFixa(false);
@@ -480,6 +688,20 @@ export const FinanceiroView: React.FC<Props> = ({
     setStatus(t.status);
     setValor(String(t.valor));
     setFormaPagamento(t.forma_pagamento || 'PIX');
+
+    const pixVal = Number(t.valor_pix || 0);
+    const dinVal = Number(t.valor_dinheiro || 0);
+    const carVal = Number(t.valor_cartao || 0);
+    if (pixVal > 0 || dinVal > 0 || carVal > 0) {
+      setPixValorStr(pixVal > 0 ? String(pixVal).replace('.', ',') : '');
+      setDinheiroValorStr(dinVal > 0 ? String(dinVal).replace('.', ',') : '');
+      setCartaoValorStr(carVal > 0 ? String(carVal).replace('.', ',') : '');
+    } else {
+      setPixValorStr('');
+      setDinheiroValorStr('');
+      setCartaoValorStr('');
+    }
+
     setDataVencimento(t.data_vencimento || todayIsoDate());
     setDataPagamento(t.data_pagamento || todayIsoDate());
     setIsContaFixa(t.is_conta_fixa);
@@ -493,15 +715,33 @@ export const FinanceiroView: React.FC<Props> = ({
     setSaving(true);
     setError(null);
     try {
-      const payload = {
+      const pixNum = parseDecimalInput(pixValorStr);
+      const dinNum = parseDecimalInput(dinheiroValorStr);
+      const carNum = parseDecimalInput(cartaoValorStr);
+      const hasSplit = pixNum > 0 || dinNum > 0 || carNum > 0;
+      const typedValor = parseDecimalInput(valor);
+      const finalValor = typedValor > 0 ? typedValor : mixedLaunchSum;
+      const resolvedForma = hasSplit
+        ? formatMixedPaymentLabel({
+            pix: pixNum,
+            dinheiro: dinNum,
+            cartao: carNum,
+            fallbackForma: formaPagamento,
+          })
+        : formaPagamento;
+
+      const payload: Record<string, unknown> = {
         user_id: ownerId,
         descricao: descricao.trim(),
         categoria: categoria.trim() || 'Geral',
         tipo,
         escopo,
         status,
-        valor: Math.max(0, Number(valor) || 0),
-        forma_pagamento: formaPagamento,
+        valor: Math.max(0, finalValor),
+        forma_pagamento: resolvedForma,
+        valor_pix: pixNum,
+        valor_dinheiro: dinNum,
+        valor_cartao: carNum,
         data_vencimento: dataVencimento,
         data_pagamento: status === 'PAGO' ? dataPagamento || todayIsoDate() : null,
         is_conta_fixa: isContaFixa,
@@ -512,25 +752,66 @@ export const FinanceiroView: React.FC<Props> = ({
           .from('transacoes_financeiras')
           .update(payload)
           .eq('id', editing.id);
-        if (upErr) throw upErr;
+        if (upErr) {
+          if (isSchemaColumnMissingError(upErr)) {
+            const {valor_pix: _p, valor_dinheiro: _d, valor_cartao: _c, ...safePayload} = payload;
+            const {error: retryErr} = await supabase
+              .from('transacoes_financeiras')
+              .update(safePayload)
+              .eq('id', editing.id);
+            if (retryErr) throw retryErr;
+          } else {
+            throw upErr;
+          }
+        }
 
         if (editing.os_id) {
           const linked = ordensById.get(editing.os_id);
-          if (linked && linked.status !== linkedOsStatus) {
+          if (linked && (linked.status !== linkedOsStatus || observacoes.trim() !== (linked.observacoes_nota || '').trim())) {
             const isPaid = isOsPaidStatus(linkedOsStatus);
+            const osUpFull: Record<string, unknown> = {
+              status: linkedOsStatus,
+              data_saida: isPaid ? linked.data_saida || new Date().toISOString() : linked.data_saida,
+              observacoes_nota: observacoes.trim() || null,
+              valor_pix: pixNum,
+              valor_dinheiro: dinNum,
+              valor_cartao: carNum,
+            };
             const {error: osUpErr} = await supabase
               .from('ordens_servico')
-              .update({
-                status: linkedOsStatus,
-                data_saida: isPaid ? linked.data_saida || new Date().toISOString() : linked.data_saida,
-              })
+              .update(osUpFull)
               .eq('id', linked.id);
-            if (osUpErr) throw osUpErr;
+            if (osUpErr) {
+              if (isSchemaColumnMissingError(osUpErr)) {
+                const {
+                  observacoes_nota: _n,
+                  valor_pix: _p,
+                  valor_dinheiro: _d,
+                  valor_cartao: _c,
+                  ...safeOsUp
+                } = osUpFull;
+                const {error: retryErr} = await supabase
+                  .from('ordens_servico')
+                  .update(safeOsUp)
+                  .eq('id', linked.id);
+                if (retryErr) throw retryErr;
+              } else {
+                throw osUpErr;
+              }
+            }
           }
         }
       } else {
         const {error: inErr} = await supabase.from('transacoes_financeiras').insert(payload);
-        if (inErr) throw inErr;
+        if (inErr) {
+          if (isSchemaColumnMissingError(inErr)) {
+            const {valor_pix: _p, valor_dinheiro: _d, valor_cartao: _c, ...safePayload} = payload;
+            const {error: retryErr} = await supabase.from('transacoes_financeiras').insert(safePayload);
+            if (retryErr) throw retryErr;
+          } else {
+            throw inErr;
+          }
+        }
       }
       setModalOpen(false);
       await onRefresh();
@@ -1003,6 +1284,34 @@ export const FinanceiroView: React.FC<Props> = ({
                       </div>
                     </div>
 
+                    {/* Linked payment & Note Balloon preview on card */}
+                    {(() => {
+                      const linkedFin = (transacoesByOsId.get(os.id) || []).find((t) => t.tipo === 'RECEBER');
+                      const previewNote =
+                        (os.observacoes_nota || '').trim() ||
+                        (linkedFin?.observacoes &&
+                        !linkedFin.observacoes.startsWith('Lançamento vinculado à OS') &&
+                        !linkedFin.observacoes.startsWith('Atualizado pelo Financeiro')
+                          ? linkedFin.observacoes.trim()
+                          : '');
+                      if (!linkedFin?.forma_pagamento && !previewNote) return null;
+                      return (
+                        <div className="rounded-lg border border-blue-200/80 dark:border-blue-900/60 bg-blue-50/40 dark:bg-zinc-900 px-3 py-2 text-[11px] space-y-1">
+                          {linkedFin?.forma_pagamento && (
+                            <p className="font-medium text-blue-800 dark:text-blue-300">
+                              Pagamento: {linkedFin.forma_pagamento}
+                            </p>
+                          )}
+                          {previewNote && (
+                            <p className="text-zinc-700 dark:text-zinc-300 line-clamp-2">
+                              <strong className="text-zinc-900 dark:text-white">Obs. Nota:</strong>{' '}
+                              {previewNote}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {/* Controls & Status Transition */}
                     <div className="pt-2 border-t border-blue-100 dark:border-blue-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <select
@@ -1023,26 +1332,22 @@ export const FinanceiroView: React.FC<Props> = ({
                       </select>
 
                       <div className="flex flex-wrap items-center gap-1.5 justify-end">
-                        {osTab === 'AGUARDANDO_PAGAMENTO' && (
-                          <button
-                            type="button"
-                            disabled={isBlocked || updatingOsId === os.id}
-                            onClick={() => handleOsStatusUpdateFromFinanceiro(os, 'FINALIZADO_PAGO_ENTREGUE')}
-                            className="min-h-[40px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                          >
-                            Confirmar Pgto + Entrega
-                          </button>
-                        )}
-                        {osTab === 'PAGO_RETIRADA_PENDENTE' && (
-                          <button
-                            type="button"
-                            disabled={isBlocked || updatingOsId === os.id}
-                            onClick={() => handleOsStatusUpdateFromFinanceiro(os, 'FINALIZADO_PAGO_ENTREGUE')}
-                            className="min-h-[40px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
-                          >
-                            Marcar Entregue
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={isBlocked || updatingOsId === os.id}
+                          onClick={() => openOsReceiveModal(os)}
+                          className="min-h-[40px] px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+                          title="Registrar recebimento misto (Pix/Dinheiro/Cartão) e Observações da Nota de Serviço"
+                        >
+                          <Wallet className="w-3.5 h-3.5" />
+                          <span>
+                            {osTab === 'AGUARDANDO_PAGAMENTO'
+                              ? 'Receber / Nota'
+                              : osTab === 'PAGO_RETIRADA_PENDENTE'
+                                ? 'Entregar / Nota'
+                                : 'Pgto / Obs. Nota'}
+                          </span>
+                        </button>
                         <button
                           type="button"
                           disabled={sharingId === os.id}
@@ -1314,7 +1619,7 @@ export const FinanceiroView: React.FC<Props> = ({
       {/* Modal Novo / Editar Lançamento */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/75 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 p-6 shadow-xl">
+          <div className="w-full max-w-xl rounded-2xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 p-6 shadow-xl my-6 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-blue-100 dark:border-blue-900">
               <h3 className="text-base font-semibold text-zinc-950 dark:text-white">
                 {editing ? 'Editar Lançamento' : 'Novo Lançamento Financeiro'}
@@ -1410,15 +1715,14 @@ export const FinanceiroView: React.FC<Props> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                    Valor (R$) *
+                    Valor Total (R$) *
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
+                    type="text"
+                    inputMode="decimal"
                     value={valor}
                     onChange={(e) => setValor(e.target.value)}
+                    placeholder="0,00"
                     className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
                   />
                 </div>
@@ -1433,6 +1737,73 @@ export const FinanceiroView: React.FC<Props> = ({
                     className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
                   />
                 </div>
+              </div>
+
+              {/* Pagamento Misto 100% Editável */}
+              <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-zinc-900 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                    Pagamento Misto Livre (Pix + Dinheiro + Cartão)
+                  </span>
+                  <span className="text-xs font-mono font-bold text-blue-700 dark:text-blue-300">
+                    Total Recebido: {formatCurrency(mixedLaunchSum)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Pix (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={pixValorStr}
+                      onChange={(e) => setPixValorStr(e.target.value)}
+                      placeholder="Ex: 1,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Dinheiro (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={dinheiroValorStr}
+                      onChange={(e) => setDinheiroValorStr(e.target.value)}
+                      placeholder="Ex: 100,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Cartão (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={cartaoValorStr}
+                      onChange={(e) => setCartaoValorStr(e.target.value)}
+                      placeholder="Ex: 0,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
+                    />
+                  </div>
+                </div>
+                {mixedLaunchSum > 0 && Math.abs(parseDecimalInput(valor) - mixedLaunchSum) > 0.009 && (
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                      Soma dos métodos: {formatCurrency(mixedLaunchSum)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setValor(String(mixedLaunchSum).replace('.', ','))}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Aplicar soma ao Valor Total
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1450,7 +1821,7 @@ export const FinanceiroView: React.FC<Props> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
-                    Forma de Pagamento
+                    Forma Padrão (se não dividir)
                   </label>
                   <select
                     value={formaPagamento}
@@ -1460,10 +1831,26 @@ export const FinanceiroView: React.FC<Props> = ({
                     <option value="PIX">PIX</option>
                     <option value="DINHEIRO">Dinheiro</option>
                     <option value="CARTAO">Cartão</option>
+                    <option value="MISTO">Misto</option>
                     <option value="BOLETO">Boleto</option>
                     <option value="TRANSFERENCIA">Transferência</option>
                   </select>
                 </div>
+              </div>
+
+              {/* Balão de Observações da Nota de Serviço */}
+              <div className="rounded-xl border-2 border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-zinc-900 p-3.5 space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-blue-900 dark:text-blue-200">
+                  <MessageSquareText className="w-4 h-4 text-blue-600" />
+                  <span>Balão de Observações (exibido na Nota de Serviço / PDF)</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  placeholder="Digite anotações sobre o serviço, garantia, detalhes do pagamento ou recado para sair na Nota de Serviço..."
+                  className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
               </div>
 
               <label className="flex items-center gap-2 text-xs text-zinc-800 dark:text-zinc-200 cursor-pointer">
@@ -1489,6 +1876,154 @@ export const FinanceiroView: React.FC<Props> = ({
                   className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
                 >
                   {saving ? 'Salvando...' : 'Salvar Lançamento'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Recebimento Misto & Nota de Serviço da OS */}
+      {osPayModalOs && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/75 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-lg rounded-2xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 p-6 shadow-xl my-6 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-blue-100 dark:border-blue-900">
+              <div>
+                <h3 className="text-base font-semibold text-zinc-950 dark:text-white">
+                  Receber &amp; Nota de Serviço — OS #{osPayModalOs.numero_os}
+                </h3>
+                <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                  {osPayModalOs.cliente_nome} · Valor da OS:{' '}
+                  <strong className="font-mono text-blue-700 dark:text-blue-400">
+                    {formatCurrency(osPayModalOs.valor_total)}
+                  </strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOsPayModalOs(null)}
+                className="p-1.5 rounded-lg text-zinc-600 dark:text-zinc-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {error && (
+              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveOsPaymentModal} className="mt-4 space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-zinc-800 dark:text-zinc-200 mb-1">
+                  Status Financeiro da OS
+                </label>
+                <select
+                  value={osPayTargetStatus}
+                  onChange={(e) => setOsPayTargetStatus(e.target.value as OsStatus)}
+                  className="w-full rounded-lg border border-blue-200 dark:border-blue-900 bg-white dark:bg-zinc-950 px-3 py-2 text-xs font-semibold text-zinc-950 dark:text-white"
+                >
+                  {statusOptions.map((opt) => (
+                    <option key={opt.codigo} value={opt.codigo}>
+                      {opt.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-zinc-900 p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-blue-900 dark:text-blue-200">
+                    Dividir Pagamento (100% Editável)
+                  </span>
+                  <span className="text-xs font-mono font-bold text-blue-700 dark:text-blue-300">
+                    Soma Recebida: {formatCurrency(osPayMixedSum)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Pix (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={osPayPixStr}
+                      onChange={(e) => setOsPayPixStr(e.target.value)}
+                      placeholder="0,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Dinheiro (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={osPayDinheiroStr}
+                      onChange={(e) => setOsPayDinheiroStr(e.target.value)}
+                      placeholder="0,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                      Cartão (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={osPayCartaoStr}
+                      onChange={(e) => setOsPayCartaoStr(e.target.value)}
+                      placeholder="0,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-950 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-600 dark:text-zinc-400">
+                  <span>Valor da OS: {formatCurrency(osPayModalOs.valor_total)}</span>
+                  <span>
+                    {osPayMixedSum > Number(osPayModalOs.valor_total || 0)
+                      ? `Troco/Excedente: ${formatCurrency(osPayMixedSum - Number(osPayModalOs.valor_total || 0))}`
+                      : osPayMixedSum < Number(osPayModalOs.valor_total || 0)
+                        ? `Falta: ${formatCurrency(Number(osPayModalOs.valor_total || 0) - osPayMixedSum)}`
+                        : 'Valor exato conferido'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border-2 border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-zinc-900 p-3.5 space-y-1.5">
+                <label className="flex items-center gap-1.5 text-xs font-semibold text-blue-900 dark:text-blue-200">
+                  <MessageSquareText className="w-4 h-4 text-blue-600" />
+                  <span>Balão de Observações da Nota de Serviço</span>
+                </label>
+                <textarea
+                  rows={3}
+                  value={osPayObsNota}
+                  onChange={(e) => setOsPayObsNota(e.target.value)}
+                  placeholder="Anotações que serão exibidas na Nota de Serviço impressa e em PDF..."
+                  className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-3 py-2 text-xs text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+
+              <div className="pt-2 flex flex-wrap justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOsPayModalOs(null)}
+                  className="px-4 py-2 rounded-lg border border-blue-200 dark:border-blue-900 text-xs font-medium text-zinc-800 dark:text-zinc-200 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={osPaySaving}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
+                >
+                  {osPaySaving ? 'Salvando...' : 'Confirmar Recebimento e Salvar Nota'}
                 </button>
               </div>
             </form>

@@ -202,8 +202,8 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
   return (
     <div className="min-h-screen bg-[#EEF4FF] dark:bg-[#050914] text-zinc-950 dark:text-white flex flex-col">
       <header className="bg-gradient-to-r from-blue-700 to-blue-800 text-white border-b border-blue-900 px-4 sm:px-8 py-4 shadow-sm">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
+        <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+          <div className="flex items-center gap-3.5 min-w-0 flex-1">
             {data?.oficina?.logo_url ? (
               <img
                 src={data.oficina.logo_url}
@@ -216,13 +216,15 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
                 RT
               </div>
             )}
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-display font-extrabold tracking-tight text-white truncate">
+            <div className="min-w-0 flex-1 space-y-1">
+              <h1 className="text-lg sm:text-2xl font-display font-extrabold leading-tight tracking-tight text-white break-words">
                 {data?.oficina?.nome_loja || 'Catálogo Online'}
               </h1>
-              {data?.oficina?.telefone && (
-                <p className="text-xs text-blue-100 mt-0.5 truncate">
-                  Contato: {data.oficina.telefone} {data.oficina.endereco ? `· ${data.oficina.endereco}` : ''}
+              {(data?.oficina?.telefone || data?.oficina?.endereco) && (
+                <p className="text-xs leading-relaxed text-blue-100 break-words">
+                  {data?.oficina?.telefone ? `Contato: ${data.oficina.telefone}` : ''}
+                  {data?.oficina?.telefone && data?.oficina?.endereco ? ' · ' : ''}
+                  {data?.oficina?.endereco || ''}
                 </p>
               )}
             </div>
@@ -231,7 +233,7 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
             <button
               type="button"
               onClick={onExitPublic}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-400/40 bg-zinc-950 hover:bg-zinc-900 px-3 py-2 text-xs font-medium text-white cursor-pointer shrink-0"
+              className="self-start sm:self-auto inline-flex items-center gap-1.5 rounded-lg border border-blue-400/40 bg-zinc-950 hover:bg-zinc-900 px-3 py-2 text-xs font-medium text-white cursor-pointer shrink-0 whitespace-nowrap"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-white" />
               <span>Voltar ao Sistema</span>
@@ -274,7 +276,7 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
               </div>
 
               {categories.length > 2 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                <div className="flex flex-wrap items-center gap-2 pb-1">
                   {categories.map((cat) => {
                     const active = selectedCategory === cat;
                     return (
@@ -282,7 +284,7 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
                         key={cat}
                         type="button"
                         onClick={() => setSelectedCategory(cat)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer border transition-colors ${
+                        className={`px-3 py-1.5 rounded-lg text-xs leading-snug font-semibold cursor-pointer border transition-colors ${
                           active
                             ? 'bg-blue-600 border-blue-600 text-white'
                             : 'bg-white dark:bg-zinc-950 border-blue-200 dark:border-zinc-800 text-zinc-900 dark:text-blue-200 hover:bg-blue-50 dark:hover:bg-zinc-900'
@@ -309,33 +311,37 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
                         key={p.id}
                         className="rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-950 overflow-hidden flex flex-col justify-between shadow-[0_1px_2px_rgba(37,99,235,0.06)]"
                       >
-                        <div>
+                        <div className="min-w-0">
                           {p.foto_url ? (
-                            <img
-                              src={p.foto_url}
-                              alt={p.nome}
-                              referrerPolicy="no-referrer"
-                              className="w-full h-40 object-cover bg-blue-50 dark:bg-zinc-900"
-                            />
+                            <div className="w-full h-40 bg-blue-50/50 dark:bg-zinc-900 border-b border-blue-100 dark:border-zinc-800 flex items-center justify-center p-2">
+                              <img
+                                src={p.foto_url}
+                                alt={p.nome}
+                                referrerPolicy="no-referrer"
+                                className="max-h-full max-w-full object-contain"
+                              />
+                            </div>
                           ) : (
-                            <div className="w-full h-32 bg-blue-50/70 dark:bg-zinc-900 flex items-center justify-center text-blue-500">
+                            <div className="w-full h-32 bg-blue-50/70 dark:bg-zinc-900 border-b border-blue-100 dark:border-zinc-800 flex items-center justify-center text-blue-500">
                               <Package className="w-8 h-8" />
                             </div>
                           )}
-                          <div className="p-4 space-y-1">
-                            <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
+                          <div className="p-4 space-y-2 min-w-0">
+                            <p className="text-[11px] font-semibold leading-snug text-blue-700 dark:text-blue-400 break-words">
                               {p.categoria}
                               {byMeter ? ' · Venda por metro (m)' : ''}
                             </p>
-                            <h3 className="text-sm font-semibold text-zinc-950 dark:text-white">{p.nome}</h3>
+                            <h3 className="text-sm font-semibold leading-snug text-zinc-950 dark:text-white line-clamp-2 break-words">
+                              {p.nome}
+                            </h3>
                             {cleanDesc && (
-                              <p className="text-xs text-zinc-600 dark:text-zinc-400 line-clamp-2">
+                              <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400 line-clamp-2 break-words">
                                 {cleanDesc}
                               </p>
                             )}
                           </div>
                         </div>
-                        <div className="px-4 pb-4 flex items-center justify-between gap-2">
+                        <div className="px-4 py-3 border-t border-blue-50 dark:border-zinc-900 flex flex-wrap items-center justify-between gap-2.5">
                           <span className="font-mono tabular-nums font-bold text-base text-zinc-950 dark:text-white whitespace-nowrap">
                             {formatCurrency(p.preco_venda)}
                             {byMeter ? ' / m' : ''}
@@ -343,7 +349,7 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
                           <button
                             type="button"
                             onClick={() => addToCart(p)}
-                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer shrink-0 whitespace-nowrap"
                           >
                             <Plus className="w-3.5 h-3.5" />
                             <span>Adicionar</span>
@@ -390,9 +396,11 @@ export const PublicCatalogoView: React.FC<Props> = ({ownerId, onExitPublic}) => 
                 <>
                   <div className="divide-y divide-blue-100 dark:divide-zinc-800">
                     {cart.map((item) => (
-                      <div key={item.peca_id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
-                        <div className="min-w-0">
-                          <p className="font-medium text-zinc-950 dark:text-white truncate">{item.nome}</p>
+                      <div key={item.peca_id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="font-semibold leading-snug text-zinc-950 dark:text-white line-clamp-2 break-words">
+                            {item.nome}
+                          </p>
                           <p className="font-mono text-zinc-500 dark:text-zinc-400">
                             {formatCurrency(item.preco_venda)}
                             {item.porMetro ? ' / m' : ''}

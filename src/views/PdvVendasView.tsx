@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ExternalLink,
   History,
+  MessageSquareText,
   Minus,
   Package,
   Plus,
@@ -19,7 +20,9 @@ import {
   formatCurrency,
   formatDateTime,
   formatMetersNumber,
+  formatMixedPaymentLabel,
   isProductByMeter,
+  parseDecimalInput,
 } from '../lib/formatters';
 import {buildVendaPdf, sharePdfViaWhatsApp, type WhatsAppShareResult} from '../lib/pdfShare';
 import {supabase} from '../lib/supabase';
@@ -67,6 +70,9 @@ export const PdvVendasView: React.FC<Props> = ({
   const [vendedorId, setVendedorId] = useState('');
   const [vendedorNome, setVendedorNome] = useState(currentUserName);
   const [formaPagamento, setFormaPagamento] = useState('PIX');
+  const [pixValorStr, setPixValorStr] = useState('');
+  const [dinheiroValorStr, setDinheiroValorStr] = useState('');
+  const [cartaoValorStr, setCartaoValorStr] = useState('');
   const [desconto, setDesconto] = useState('0');
   const [pagamentoPendente, setPagamentoPendente] = useState(false);
   const [observacoes, setObservacoes] = useState('');
@@ -96,6 +102,16 @@ export const PdvVendasView: React.FC<Props> = ({
   );
   const discountVal = Math.max(0, Number(desconto) || 0);
   const total = Math.max(0, subtotal - discountVal);
+  const mixedReceivedSum = useMemo(
+    () =>
+      Math.round(
+        (parseDecimalInput(pixValorStr) +
+          parseDecimalInput(dinheiroValorStr) +
+          parseDecimalInput(cartaoValorStr)) *
+          100,
+      ) / 100,
+    [pixValorStr, dinheiroValorStr, cartaoValorStr],
+  );
 
   const addToCart = (p: PecaEstoque) => {
     if (p.quantidade <= 0) return;
@@ -221,13 +237,27 @@ export const PdvVendasView: React.FC<Props> = ({
         };
       });
 
+      const pixNum = parseDecimalInput(pixValorStr);
+      const dinNum = parseDecimalInput(dinheiroValorStr);
+      const carNum = parseDecimalInput(cartaoValorStr);
+      const hasSplit = pixNum > 0 || dinNum > 0 || carNum > 0;
+      const effectiveForma =
+        formaPagamento === 'MISTO' || hasSplit
+          ? formatMixedPaymentLabel({
+              pix: pixNum,
+              dinheiro: dinNum,
+              cartao: carNum,
+              fallbackForma: formaPagamento === 'MISTO' ? 'Misto' : formaPagamento,
+            })
+          : formaPagamento;
+
       const {data, error: rpcErr} = await supabase.rpc('registrar_venda_completa', {
         p_cliente_id: clienteId || null,
         p_cliente_nome: clienteNome.trim() || 'Consumidor Final',
         p_cliente_telefone: clienteTelefone.trim(),
         p_vendedor_id: vendedorId || null,
         p_vendedor_nome: vendedorNome.trim(),
-        p_forma_pagamento: formaPagamento,
+        p_forma_pagamento: effectiveForma,
         p_desconto: discountVal,
         p_pagamento_pendente: pagamentoPendente,
         p_observacoes: observacoes.trim(),
@@ -249,6 +279,9 @@ export const PdvVendasView: React.FC<Props> = ({
       setLastVenda(createdVenda || null);
       setCart([]);
       setDesconto('0');
+      setPixValorStr('');
+      setDinheiroValorStr('');
+      setCartaoValorStr('');
       setObservacoes('');
       setPagamentoPendente(false);
       setSuccessMsg(
@@ -407,7 +440,7 @@ export const PdvVendasView: React.FC<Props> = ({
                 Nenhum item disponível no estoque.
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 {availableProducts.map((p) => {
                   const outOfStock = p.quantidade <= 0;
                   const byMeter = isProductByMeter(p);
@@ -417,33 +450,35 @@ export const PdvVendasView: React.FC<Props> = ({
                       type="button"
                       disabled={outOfStock || isBlocked}
                       onClick={() => addToCart(p)}
-                      className="text-left rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 hover:border-blue-600 hover:bg-blue-50/30 disabled:opacity-50 transition-colors cursor-pointer flex items-center justify-between gap-3"
+                      className="text-left rounded-xl border border-blue-200/80 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-3.5 hover:border-blue-600 hover:bg-blue-50/30 disabled:opacity-50 transition-colors cursor-pointer flex items-start justify-between gap-3 overflow-hidden"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
                         {p.foto_url ? (
                           <img
                             src={p.foto_url}
                             alt={p.nome}
                             referrerPolicy="no-referrer"
-                            className="w-11 h-11 rounded-lg object-cover border border-blue-200 dark:border-zinc-700 shrink-0"
+                            className="w-12 h-12 rounded-lg object-contain bg-blue-50/50 dark:bg-zinc-950 border border-blue-200 dark:border-zinc-700 shrink-0 p-0.5"
                           />
                         ) : (
-                          <div className="w-11 h-11 rounded-lg bg-blue-50 dark:bg-zinc-800 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
-                            <Package className="w-4 h-4" />
+                          <div className="w-12 h-12 rounded-lg bg-blue-50 dark:bg-zinc-800 flex items-center justify-center text-blue-600 dark:text-blue-400 shrink-0">
+                            <Package className="w-5 h-5" />
                           </div>
                         )}
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-zinc-900 dark:text-white truncate">{p.nome}</p>
-                          <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-sm font-semibold leading-snug text-zinc-900 dark:text-white line-clamp-2 break-words">
+                            {p.nome}
+                          </p>
+                          <p className="text-xs leading-normal text-zinc-500 dark:text-zinc-400 font-mono tabular-nums">
                             {outOfStock
                               ? 'Sem estoque'
                               : byMeter
-                                ? `Disp: ${p.quantidade} m · Por metro`
+                                ? `Disp: ${p.quantidade} m · Metro`
                                 : `Disp: ${p.quantidade} un.`}
                           </p>
                         </div>
                       </div>
-                      <div className="text-right shrink-0">
+                      <div className="text-right shrink-0 pl-2">
                         <p className="text-sm font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400 whitespace-nowrap">
                           {formatCurrency(p.preco_venda)}
                           {byMeter ? '/m' : ''}
@@ -594,6 +629,7 @@ export const PdvVendasView: React.FC<Props> = ({
                     <option value="DINHEIRO">Dinheiro</option>
                     <option value="CARTAO_CREDITO">Cartão de Crédito</option>
                     <option value="CARTAO_DEBITO">Cartão de Débito</option>
+                    <option value="MISTO">Pagamento Misto (Pix / Dinheiro / Cartão)</option>
                     <option value="TRANSFERENCIA">Transferência</option>
                   </select>
                 </div>
@@ -610,6 +646,74 @@ export const PdvVendasView: React.FC<Props> = ({
                     className="w-full font-mono rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-2.5 py-2 text-xs text-zinc-900 dark:text-white"
                   />
                 </div>
+              </div>
+
+              {/* Pagamento Misto 100% Editável */}
+              <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-zinc-950 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-blue-900 dark:text-blue-200">
+                    Dividir Recebimento (opcional)
+                  </span>
+                  <span className="font-mono font-bold text-blue-700 dark:text-blue-300">
+                    Soma: {formatCurrency(mixedReceivedSum)}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-zinc-600 dark:text-zinc-400 mb-0.5">
+                      Pix (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={pixValorStr}
+                      onChange={(e) => setPixValorStr(e.target.value)}
+                      placeholder="0,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-zinc-600 dark:text-zinc-400 mb-0.5">
+                      Dinheiro (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={dinheiroValorStr}
+                      onChange={(e) => setDinheiroValorStr(e.target.value)}
+                      placeholder="0,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-zinc-600 dark:text-zinc-400 mb-0.5">
+                      Cartão (R$)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={cartaoValorStr}
+                      onChange={(e) => setCartaoValorStr(e.target.value)}
+                      placeholder="0,00"
+                      className="w-full font-mono rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1.5 text-xs text-zinc-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Balão de Observações da Nota */}
+              <div className="rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-zinc-950 p-3 space-y-1">
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-900 dark:text-blue-200">
+                  <MessageSquareText className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Observações da Nota de Venda</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={observacoes}
+                  onChange={(e) => setObservacoes(e.target.value)}
+                  placeholder="Anotações para exibir na Nota de Venda..."
+                  className="w-full rounded-lg border border-blue-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-900 dark:text-white"
+                />
               </div>
 
               <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
