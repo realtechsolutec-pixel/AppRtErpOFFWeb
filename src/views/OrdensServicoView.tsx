@@ -40,7 +40,6 @@ import {
   isOsFinancialStatus,
   isOsPaidStatus,
   isProductByMeter,
-  isSchemaColumnMissingError,
   normalizeSearchText,
   OS_PRIORIDADE_META,
   resolveOsStatusMeta,
@@ -167,7 +166,6 @@ export const OrdensServicoView: React.FC<Props> = ({
   const [diagnosticoTecnico, setDiagnosticoTecnico] = useState('');
   const [pecasUtilizadas, setPecasUtilizadas] = useState('');
   const [observacoesProduto, setObservacoesProduto] = useState('');
-  const [observacoesNota, setObservacoesNota] = useState('');
   const [fotosUrls, setFotosUrls] = useState<string[]>([]);
   const [status, setStatus] = useState<OsStatus>('ABERTA');
   const [prioridade, setPrioridade] = useState<OsPrioridade>('NORMAL');
@@ -314,7 +312,6 @@ export const OrdensServicoView: React.FC<Props> = ({
     setDiagnosticoTecnico('');
     setPecasUtilizadas('');
     setObservacoesProduto('');
-    setObservacoesNota('');
     setFotosUrls([]);
     setStatus('ABERTA');
     setPrioridade('NORMAL');
@@ -359,7 +356,6 @@ export const OrdensServicoView: React.FC<Props> = ({
     setDiagnosticoTecnico('');
     setPecasUtilizadas(prefillDraft.pecas_utilizadas || '');
     setObservacoesProduto('');
-    setObservacoesNota('');
     setFotosUrls([]);
     setStatus('ABERTA');
     setPrioridade(prefillDraft.prioridade || 'NORMAL');
@@ -404,7 +400,6 @@ export const OrdensServicoView: React.FC<Props> = ({
     setDiagnosticoTecnico(os.diagnostico_tecnico || '');
     setPecasUtilizadas(os.pecas_utilizadas || '');
     setObservacoesProduto(os.observacoes_produto || '');
-    setObservacoesNota(os.observacoes_nota || '');
     setFotosUrls(os.fotos_urls || []);
     setStatus(os.status);
     setPrioridade(os.prioridade);
@@ -631,7 +626,6 @@ export const OrdensServicoView: React.FC<Props> = ({
         diagnostico_tecnico: diagnosticoTecnico.trim() || null,
         pecas_utilizadas: pecasUtilizadas.trim() || null,
         observacoes_produto: observacoesProduto.trim() || '',
-        observacoes_nota: observacoesNota.trim() || null,
         observacoes_internas: upsertAddressInObs(editing?.observacoes_internas, cleanAddr),
         fotos_urls: Array.isArray(fotosUrls) ? fotosUrls : [],
         status: effectiveStatus,
@@ -661,42 +655,16 @@ export const OrdensServicoView: React.FC<Props> = ({
           .from('ordens_servico')
           .update(basePayload)
           .eq('id', editing.id);
-        if (upErr) {
-          if (isSchemaColumnMissingError(upErr)) {
-            const {observacoes_nota: _n, ...safePayload} = basePayload;
-            const {error: retryErr} = await supabase
-              .from('ordens_servico')
-              .update(safePayload)
-              .eq('id', editing.id);
-            if (retryErr) throw retryErr;
-          } else {
-            throw upErr;
-          }
-        }
+        if (upErr) throw upErr;
       } else {
         const {data: inserted, error: inErr} = await supabase
           .from('ordens_servico')
           .insert(basePayload)
           .select('id, numero_os')
           .single();
-        if (inErr) {
-          if (isSchemaColumnMissingError(inErr)) {
-            const {observacoes_nota: _n, ...safePayload} = basePayload;
-            const {data: retryInserted, error: retryErr} = await supabase
-              .from('ordens_servico')
-              .insert(safePayload)
-              .select('id, numero_os')
-              .single();
-            if (retryErr) throw retryErr;
-            savedOsId = retryInserted.id;
-            savedNumeroOs = retryInserted.numero_os;
-          } else {
-            throw inErr;
-          }
-        } else {
-          savedOsId = inserted.id;
-          savedNumeroOs = inserted.numero_os;
-        }
+        if (inErr) throw inErr;
+        savedOsId = inserted.id;
+        savedNumeroOs = inserted.numero_os;
       }
 
       const isFinancialTarget = isOsFinancialStatus(effectiveStatus, customStatuses);
@@ -723,7 +691,6 @@ export const OrdensServicoView: React.FC<Props> = ({
               valor: computedTotal,
               status: isPaidTarget ? 'PAGO' : 'PENDENTE',
               data_pagamento: isPaidTarget ? todayIsoDate() : null,
-              ...(observacoesNota.trim() ? {observacoes: observacoesNota.trim()} : {}),
             })
             .eq('id', existingFin.id);
           if (finUpErr) throw finUpErr;
@@ -741,9 +708,7 @@ export const OrdensServicoView: React.FC<Props> = ({
             data_vencimento: todayIsoDate(),
             data_pagamento: isPaidTarget ? todayIsoDate() : null,
             is_conta_fixa: false,
-            observacoes:
-              observacoesNota.trim() ||
-              `Lançamento vinculado à OS #${savedNumeroOs} (${resolveOsStatusMeta(effectiveStatus, customStatuses).label})`,
+            observacoes: `Lançamento vinculado à OS #${savedNumeroOs} (${resolveOsStatusMeta(effectiveStatus, customStatuses).label})`,
           });
           if (finInErr) throw finInErr;
         }
@@ -961,11 +926,11 @@ export const OrdensServicoView: React.FC<Props> = ({
       </div>
 
       {error && !modalOpen && (
-        <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300 space-y-2">
+        <div className="rounded-lg border border-[#0F172A] bg-[#0F172A] p-3 text-xs text-white space-y-2">
           <p>{error}</p>
           {needsStatusSqlUpdate && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/80 dark:bg-zinc-900 p-2 border border-red-200 dark:border-red-800">
-              <code className="text-[11px] font-mono break-all text-zinc-800 dark:text-zinc-200">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-white p-2 border border-blue-200">
+              <code className="text-[11px] font-mono break-all text-[#0F172A]">
                 {FINALIZADO_SQL_FIX}
               </code>
               <button
@@ -986,9 +951,9 @@ export const OrdensServicoView: React.FC<Props> = ({
       )}
 
       {shareFeedback && !modalOpen && (
-        <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/50 p-3 text-xs text-emerald-900 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/50 p-3 text-xs text-[#0F172A] dark:text-blue-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
             <span>
               {shareFeedback.method === 'native_share'
                 ? `PDF "${shareFeedback.fileName}" compartilhado via WhatsApp!`
@@ -1000,7 +965,7 @@ export const OrdensServicoView: React.FC<Props> = ({
               href={shareFeedback.whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-md bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-[11px] font-semibold text-white whitespace-nowrap"
             >
               <span>Abrir WhatsApp</span>
               <ExternalLink className="w-3 h-3" />
@@ -1130,7 +1095,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                                 isOsFinancialStatus(os.status, customStatuses) ? 'nota_servico' : 'os',
                               )
                             }
-                            className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-40 cursor-pointer"
+                            className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 disabled:opacity-40 cursor-pointer"
                             title="Enviar PDF da OS / Nota de Serviço via WhatsApp"
                           >
                             <Share2 className="w-4 h-4" />
@@ -1164,7 +1129,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                             type="button"
                             onClick={() => handleDelete(os)}
                             disabled={isBlocked}
-                            className="p-1.5 rounded-lg text-zinc-500 hover:text-red-600 hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer ml-1"
+                            className="p-1.5 rounded-lg text-zinc-500 hover:text-[#0F172A] dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer ml-1"
                             title="Excluir OS"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1235,7 +1200,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                                 isOsFinancialStatus(os.status, customStatuses) ? 'nota_servico' : 'os',
                               );
                             }}
-                            className="p-1 rounded text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 cursor-pointer"
+                            className="p-1 rounded text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
                             title="Enviar PDF via WhatsApp"
                           >
                             <Share2 className="w-3.5 h-3.5" />
@@ -1292,11 +1257,11 @@ export const OrdensServicoView: React.FC<Props> = ({
             )}
 
             {error && (
-              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 p-3 text-xs text-red-700 dark:text-red-300 space-y-2">
+              <div className="mt-4 rounded-lg border border-[#0F172A] bg-[#0F172A] p-3 text-xs text-white space-y-2">
                 <p>{error}</p>
                 {(needsStatusSqlUpdate || needsSequenceSqlUpdate) && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/80 dark:bg-zinc-900 p-2 border border-red-200 dark:border-red-800">
-                    <code className="text-[11px] font-mono break-all text-zinc-800 dark:text-zinc-200 max-h-28 overflow-y-auto">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded bg-white p-2 border border-blue-200">
+                    <code className="text-[11px] font-mono break-all text-[#0F172A] max-h-28 overflow-y-auto">
                       {needsSequenceSqlUpdate ? ESTOQUE_FINANCEIRO_OS_SQL_SCRIPT : FINALIZADO_SQL_FIX}
                     </code>
                     <button
@@ -1319,11 +1284,11 @@ export const OrdensServicoView: React.FC<Props> = ({
             )}
 
             {!editing && (duplicateOpenOs.length > 0 || duplicateClosedOs.length > 0) && (
-              <div className="mt-4 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-200 space-y-2">
+              <div className="mt-4 rounded-lg border border-blue-600 bg-blue-50 dark:bg-[#0F172A] p-3 text-xs text-[#0F172A] dark:text-white space-y-2">
                 {duplicateOpenOs.length > 0 && (
                   <div>
                     <div className="flex items-center gap-1.5 font-semibold">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <AlertTriangle className="w-4 h-4 text-blue-600 shrink-0" />
                       <span>Aviso de duplicidade: OS Aberta encontrada ({duplicateOpenOs.length})</span>
                     </div>
                     <ul className="pl-5 list-disc mt-1 space-y-0.5">
@@ -1338,7 +1303,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                 {duplicateClosedOs.length > 0 && (
                   <div>
                     <div className="flex items-center gap-1.5 font-semibold">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <AlertTriangle className="w-4 h-4 text-blue-600 shrink-0" />
                       <span>Aviso de duplicidade: OS Fechada encontrada ({duplicateClosedOs.length})</span>
                     </div>
                     <ul className="pl-5 list-disc mt-1 space-y-0.5">
@@ -1351,7 +1316,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                   </div>
                 )}
                 {confirmDuplicateOs && (
-                  <p className="font-semibold text-amber-800 dark:text-amber-300">
+                  <p className="font-semibold text-blue-700 dark:text-blue-300">
                     Já existe OS para este cliente/equipamento. Clique em &quot;Confirmar e Criar OS Mesmo Assim&quot; para salvar.
                   </p>
                 )}
@@ -1502,9 +1467,9 @@ export const OrdensServicoView: React.FC<Props> = ({
                 </div>
 
                 {duplicateClientForOs.length > 0 && (
-                  <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 p-2.5 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="rounded-lg border border-blue-600 bg-blue-50 dark:bg-[#0F172A] p-2.5 text-xs text-[#0F172A] dark:text-white flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <AlertTriangle className="w-4 h-4 text-blue-600 shrink-0" />
                       <span>
                         Cliente já cadastrado: <strong>{duplicateClientForOs[0].nome}</strong>
                         {duplicateClientForOs[0].telefone ? ` (${duplicateClientForOs[0].telefone})` : ''}
@@ -1513,7 +1478,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => handleClienteSelect(duplicateClientForOs[0].id)}
-                      className="rounded-md bg-amber-600 hover:bg-amber-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+                      className="rounded-md bg-blue-600 hover:bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
                     >
                       Vincular Cadastro Existente
                     </button>
@@ -1828,30 +1793,16 @@ export const OrdensServicoView: React.FC<Props> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-                    Observações do Produto / Estado Físico
-                  </label>
-                  <input
-                    type="text"
-                    value={observacoesProduto}
-                    onChange={(e) => setObservacoesProduto(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-blue-800 dark:text-blue-300 mb-1">
-                    Observações da Nota de Serviço (PDF / Impressão)
-                  </label>
-                  <input
-                    type="text"
-                    value={observacoesNota}
-                    onChange={(e) => setObservacoesNota(e.target.value)}
-                    placeholder="Recado, garantia especial ou detalhe da nota..."
-                    className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/40 dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+                  Observações do Produto / Estado Físico
+                </label>
+                <input
+                  type="text"
+                  value={observacoesProduto}
+                  onChange={(e) => setObservacoesProduto(e.target.value)}
+                  className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-950 px-3 py-2 text-sm text-zinc-900 dark:text-white"
+                />
               </div>
 
               {/* Fotos */}
@@ -1991,7 +1942,7 @@ export const OrdensServicoView: React.FC<Props> = ({
                   disabled={saving}
                   className={`px-5 py-2 rounded-lg disabled:opacity-50 text-xs font-semibold text-white cursor-pointer ${
                     confirmDuplicateOs
-                      ? 'bg-amber-600 hover:bg-amber-700'
+                      ? 'bg-[#0F172A] hover:bg-black border border-blue-600'
                       : 'bg-blue-600 hover:bg-blue-700'
                   }`}
                 >

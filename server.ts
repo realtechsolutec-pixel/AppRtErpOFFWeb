@@ -294,10 +294,275 @@ async function startServer() {
     }
   });
 
+  // ==================== EVOLUTION API (WHATSAPP / ATENDIMENTO IA) PROXY ====================
+  const validateEvolutionInstanceName = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!/^[a-zA-Z0-9_-]{3,64}$/.test(trimmed)) return null;
+    return trimmed;
+  };
+
+  const requireEvolutionEnvAndAuth = async (
+    req: express.Request,
+    res: express.Response,
+  ): Promise<{baseUrl: string; apiKey: string; webhookUrl: string} | null> => {
+    const supabaseUrl = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').trim();
+    const supabaseAnonKey = (
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      ''
+    ).trim();
+
+    if (supabaseUrl && supabaseAnonKey) {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!token) {
+        res.status(401).json({error: 'Sessão não autenticada. Faça login novamente.'});
+        return null;
+      }
+      try {
+        const userResp = await fetch(`${supabaseUrl.replace(/\/+$/, '')}/auth/v1/user`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            apikey: supabaseAnonKey,
+          },
+        });
+        if (!userResp.ok) {
+          res.status(401).json({error: 'Token de sessão inválido ou expirado.'});
+          return null;
+        }
+      } catch {
+        res.status(502).json({error: 'Não foi possível validar sua sessão no Supabase.'});
+        return null;
+      }
+    }
+
+    const apiKey = (process.env.EVOLUTION_API_KEY || '').trim();
+    const rawBaseUrl = (process.env.EVOLUTION_API_URL || 'https://cloudfy.live').trim().replace(/\/+$/, '');
+    const rawWebhookUrl = (process.env.EVOLUTION_WEBHOOK_URL || 'https://cloudfy.live').trim();
+
+    if (!apiKey) {
+      res.status(503).json({
+        error:
+          'Chave EVOLUTION_API_KEY não configurada no servidor. Adicione EVOLUTION_API_KEY em Settings > Secrets.',
+      });
+      return null;
+    }
+
+    if (!isSafePublicHttpsUrl(rawBaseUrl)) {
+      res.status(500).json({error: 'EVOLUTION_API_URL inválida no servidor.'});
+      return null;
+    }
+
+    return {
+      baseUrl: rawBaseUrl,
+      apiKey,
+      webhookUrl: isSafePublicHttpsUrl(rawWebhookUrl) ? rawWebhookUrl : 'https://cloudfy.live',
+    };
+  };
+
+  const fetchEvolutionJson = async (
+    url: string,
+    apiKey: string,
+    init: RequestInit = {},
+  ): Promise<{status: number; ok: boolean; data: Record<string, unknown>}> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const resp = await fetch(url, {
+        ...init,
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: apiKey,
+          ...(init.headers || {}),
+        },
+      });
+      const text = await resp.text();
+      let parsed: Record<string, unknown> = {};
+      try {
+        parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      } catch {
+        parsed = {raw: text};
+      }
+      return {status: resp.status, ok: resp.ok, data: parsed};
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  app.post('/api/evolution/instance/create', async (req, res) => {
+    const cfg = await requireEvolutionEnvAndAuth(req, res);
+    if (!cfg) return;
+
+    const instanceName = validateEvolutionInstanceName(req.body?.instanceName);
+    if (!instanceName) {
+      return res.status(400).json({error: 'Nome de instância inválido.'});
+    }
+
+    try {
+      const createPayload = {
+        instanceName,
+        qrcode: true,
+        integration: 'WHATSAPP-BAILEYS',
+        webhook: {
+          url: cfg.webhookUrl,
+          byEvents: false,
+          base64: true,
+          events: ['MESSAGES_UPSERT'],
+        },
+      };
+
+      const created = await fetchEvolutionJson(`${cfg.baseUrl}/instance/create`, cfg.apiKey, {
+        method: 'POST',
+        body: JSON.stringify(createPayload),
+      });
+
+      if (created.ok) {
+        return res.json(created.data);
+      }
+
+      // If instance already exists (403/409/400), automatically connect to fetch QR Code
+      const connected = await fetchEvolutionJson(
+        `${cfg.baseUrl}/instance/connect/${encodeURIComponent(instanceName)}`,
+        cfg.apiKey,
+        {method: 'GET'},
+      );
+      if (connected.ok) {
+        return res.json(connected.data);
+      }
+
+      return res.status(created.status >= 400 ? created.status : 502).json({
+        error:
+          (created.data?.message as string) ||
+          (connected.data?.message as string) ||
+          'Erro ao criar ou conectar instância na Evolution API.',
+        details: created.data,
+      });
+    } catch (err: unknown) {
+      const e = err as {message?: string};
+      return res.status(502).json({
+        error: e?.message || 'Falha ao comunicar com a Evolution API.',
+      });
+    }
+  });
+
+  app.get('/api/evolution/instance/connect/:instancia', async (req, res) => {
+    const cfg = await requireEvolutionEnvAndAuth(req, res);
+    if (!cfg) return;
+
+    const instancia = validateEvolutionInstanceName(req.params.instancia);
+    if (!instancia) {
+      return res.status(400).json({error: 'Nome de instância inválido.'});
+    }
+
+    try {
+      const result = await fetchEvolutionJson(
+        `${cfg.baseUrl}/instance/connect/${encodeURIComponent(instancia)}`,
+        cfg.apiKey,
+        {method: 'GET'},
+      );
+      return res.status(result.ok ? 200 : result.status).json(result.data);
+    } catch (err: unknown) {
+      const e = err as {message?: string};
+      return res.status(502).json({error: e?.message || 'Erro ao buscar QR Code na Evolution API.'});
+    }
+  });
+
+  app.get('/api/evolution/instance/connectionState/:instancia', async (req, res) => {
+    const cfg = await requireEvolutionEnvAndAuth(req, res);
+    if (!cfg) return;
+
+    const instancia = validateEvolutionInstanceName(req.params.instancia);
+    if (!instancia) {
+      return res.status(400).json({error: 'Nome de instância inválido.'});
+    }
+
+    try {
+      const result = await fetchEvolutionJson(
+        `${cfg.baseUrl}/instance/connectionState/${encodeURIComponent(instancia)}`,
+        cfg.apiKey,
+        {method: 'GET'},
+      );
+      return res.status(result.ok ? 200 : result.status).json(result.data);
+    } catch (err: unknown) {
+      const e = err as {message?: string};
+      return res.status(502).json({error: e?.message || 'Erro ao consultar estado da conexão.'});
+    }
+  });
+
+  app.post('/api/evolution/group/create/:instancia', async (req, res) => {
+    const cfg = await requireEvolutionEnvAndAuth(req, res);
+    if (!cfg) return;
+
+    const instancia = validateEvolutionInstanceName(req.params.instancia);
+    if (!instancia) {
+      return res.status(400).json({error: 'Nome de instância inválido.'});
+    }
+
+    const subject =
+      typeof req.body?.subject === 'string' && req.body.subject.trim()
+        ? req.body.subject.trim().slice(0, 100)
+        : 'Notificações IA - Loja';
+    const description =
+      typeof req.body?.description === 'string' && req.body.description.trim()
+        ? req.body.description.trim().slice(0, 250)
+        : 'Grupo automático de alertas de vendas PDV e transbordo.';
+    const rawParticipants = Array.isArray(req.body?.participants) ? req.body.participants : [];
+    const participants = rawParticipants
+      .map((p: unknown) => String(p || '').replace(/\D/g, ''))
+      .filter((p: string) => p.length >= 10 && p.length <= 15);
+
+    if (participants.length === 0) {
+      return res.status(400).json({error: 'Informe ao menos um participante válido com DDD.'});
+    }
+
+    try {
+      const result = await fetchEvolutionJson(
+        `${cfg.baseUrl}/group/create/${encodeURIComponent(instancia)}`,
+        cfg.apiKey,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            subject,
+            description,
+            participants,
+          }),
+        },
+      );
+      return res.status(result.ok ? 200 : result.status).json(result.data);
+    } catch (err: unknown) {
+      const e = err as {message?: string};
+      return res.status(502).json({error: e?.message || 'Erro ao criar grupo no WhatsApp.'});
+    }
+  });
+
+  app.delete('/api/evolution/instance/logout/:instancia', async (req, res) => {
+    const cfg = await requireEvolutionEnvAndAuth(req, res);
+    if (!cfg) return;
+
+    const instancia = validateEvolutionInstanceName(req.params.instancia);
+    if (!instancia) {
+      return res.status(400).json({error: 'Nome de instância inválido.'});
+    }
+
+    try {
+      const result = await fetchEvolutionJson(
+        `${cfg.baseUrl}/instance/logout/${encodeURIComponent(instancia)}`,
+        cfg.apiKey,
+        {method: 'DELETE'},
+      );
+      return res.status(result.ok ? 200 : result.status).json(result.data);
+    } catch (err: unknown) {
+      const e = err as {message?: string};
+      return res.status(502).json({error: e?.message || 'Erro ao desconectar WhatsApp.'});
+    }
+  });
+
   if (!IS_PRODUCTION) {
     const {createServer: createViteServer} = await import('vite');
     const vite = await createViteServer({
-      server: {middlewareMode: true},
+      server: {middlewareMode: true, hmr: false},
       appType: 'spa',
     });
     app.use(vite.middlewares);

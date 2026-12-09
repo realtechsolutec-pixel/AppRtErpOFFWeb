@@ -8,6 +8,8 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  LayoutGrid,
+  List,
   Lock,
   MessageSquareText,
   Pencil,
@@ -19,6 +21,7 @@ import {
   Wallet,
   Wrench,
   X,
+  XCircle,
 } from 'lucide-react';
 import type {
   ConfiguracoesOficina,
@@ -142,6 +145,7 @@ export const FinanceiroView: React.FC<Props> = ({
 }) => {
   const [financeiroSection, setFinanceiroSection] = useState<'OS' | 'CAIXA'>('OS');
   const [osTab, setOsTab] = useState<FinanceiroOsTabKey>('AGUARDANDO_PAGAMENTO');
+  const [osViewMode, setOsViewMode] = useState<'miniaturas' | 'lista'>('miniaturas');
   const [osSearch, setOsSearch] = useState('');
   const [profitScope, setProfitScope] = useState<'TODAS' | 'PAGAS' | 'PENDENTES'>('TODAS');
   const [fallbackPartsCostPct, setFallbackPartsCostPct] = useState('50');
@@ -182,6 +186,13 @@ export const FinanceiroView: React.FC<Props> = ({
   const [osPayCartaoStr, setOsPayCartaoStr] = useState('');
   const [osPayObsNota, setOsPayObsNota] = useState('');
   const [osPaySaving, setOsPaySaving] = useState(false);
+
+  // Cancelar Nota de Serviço Modal (Preto, Branco e Azul)
+  const [cancelNotaOs, setCancelNotaOs] = useState<OrdemServico | null>(null);
+  const [cancelNotaTransacao, setCancelNotaTransacao] = useState<TransacaoFinanceira | null>(null);
+  const [cancelNotaReason, setCancelNotaReason] = useState('');
+  const [cancelNotaTargetStatus, setCancelNotaTargetStatus] = useState<OsStatus>('PRONTA');
+  const [cancellingNota, setCancellingNota] = useState(false);
 
   const statusOptions = useMemo(() => getOsStatusOptions(customStatuses), [customStatuses]);
 
@@ -886,12 +897,97 @@ export const FinanceiroView: React.FC<Props> = ({
     }
   };
 
+  const openCancelNotaFromOs = (os: OrdemServico) => {
+    setCancelNotaOs(os);
+    setCancelNotaTransacao(null);
+    setCancelNotaReason('');
+    setCancelNotaTargetStatus('PRONTA');
+    setError(null);
+  };
+
+  const openCancelNotaFromTransacao = (t: TransacaoFinanceira) => {
+    const linked = t.os_id ? ordensById.get(t.os_id) || null : null;
+    setCancelNotaTransacao(t);
+    setCancelNotaOs(linked);
+    setCancelNotaReason('');
+    setCancelNotaTargetStatus('PRONTA');
+    setError(null);
+  };
+
+  const handleConfirmCancelNota = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isBlocked || (!cancelNotaOs && !cancelNotaTransacao)) return;
+    setCancellingNota(true);
+    setError(null);
+    try {
+      const targetOs = cancelNotaOs;
+      const reasonClean = cancelNotaReason.trim();
+
+      if (targetOs) {
+        const {error: delLinkedErr} = await supabase
+          .from('transacoes_financeiras')
+          .delete()
+          .eq('os_id', targetOs.id)
+          .eq('tipo', 'RECEBER');
+        if (delLinkedErr) throw delLinkedErr;
+
+        const osCancelUpdate: Record<string, unknown> = {
+          status: cancelNotaTargetStatus,
+          data_saida: cancelNotaTargetStatus === 'ABANDONADO' ? targetOs.data_saida || new Date().toISOString() : null,
+          valor_pix: 0,
+          valor_dinheiro: 0,
+          valor_cartao: 0,
+          observacoes_nota: reasonClean ? `Nota cancelada: ${reasonClean}` : null,
+        };
+
+        const {error: osUpErr} = await supabase
+          .from('ordens_servico')
+          .update(osCancelUpdate)
+          .eq('id', targetOs.id);
+
+        if (osUpErr) {
+          if (isSchemaColumnMissingError(osUpErr)) {
+            const {
+              valor_pix: _p,
+              valor_dinheiro: _d,
+              valor_cartao: _c,
+              observacoes_nota: _n,
+              ...safeOsCancel
+            } = osCancelUpdate;
+            const {error: retryErr} = await supabase
+              .from('ordens_servico')
+              .update(safeOsCancel)
+              .eq('id', targetOs.id);
+            if (retryErr) throw retryErr;
+          } else {
+            throw osUpErr;
+          }
+        }
+      } else if (cancelNotaTransacao) {
+        const {error: delErr} = await supabase
+          .from('transacoes_financeiras')
+          .delete()
+          .eq('id', cancelNotaTransacao.id);
+        if (delErr) throw delErr;
+      }
+
+      setCancelNotaOs(null);
+      setCancelNotaTransacao(null);
+      setCancelNotaReason('');
+      await onRefresh();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setCancellingNota(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* EXCLUSIVE TOP FINANCEIRO INDICATORS: Total Aguardando Pagamento + Calculadora de Lucro */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
         {/* Card: Soma total de OS aguardando pagamento */}
-        <div className="xl:col-span-4 rounded-xl border border-blue-700 bg-zinc-950 text-white p-5 flex flex-col justify-between gap-4 shadow-sm">
+        <div className="xl:col-span-4 rounded-xl border border-blue-700 bg-[#0F172A] text-white p-5 flex flex-col justify-between gap-4 shadow-sm">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-300 uppercase tracking-wide">
@@ -913,8 +1009,8 @@ export const FinanceiroView: React.FC<Props> = ({
           <div className="pt-3 border-t border-blue-900/70 flex items-center justify-between text-xs">
             <span className="text-zinc-300">
               {overdueAwaitingCount > 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-red-400 font-semibold">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span className="inline-flex items-center gap-1.5 text-white font-semibold">
+                  <AlertCircle className="w-3.5 h-3.5 text-blue-400 shrink-0" />
                   <span>{overdueAwaitingCount} OS há +30 dias em atraso</span>
                 </span>
               ) : (
@@ -1068,8 +1164,8 @@ export const FinanceiroView: React.FC<Props> = ({
         </button>
       </div>
 
-      {error && !modalOpen && (
-        <div className="rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300">
+      {error && !modalOpen && !osPayModalOs && !cancelNotaOs && !cancelNotaTransacao && (
+        <div className="rounded-lg border border-[#0F172A] bg-[#0F172A] p-3 text-xs text-white">
           {error}
         </div>
       )}
@@ -1176,22 +1272,220 @@ export const FinanceiroView: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="relative w-full lg:w-72 shrink-0">
-              <Search className="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={osSearch}
-                onChange={(e) => setOsSearch(e.target.value)}
-                placeholder="Buscar OS #, cliente, aparelho..."
-                className="w-full min-h-[44px] pl-9 pr-3.5 py-2 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-zinc-950 text-xs text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
-              />
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-white dark:bg-[#0F172A] border border-blue-200 dark:border-blue-800">
+                <button
+                  type="button"
+                  onClick={() => setOsViewMode('miniaturas')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    osViewMode === 'miniaturas'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-[#0F172A] dark:text-white hover:bg-blue-50 dark:hover:bg-blue-950/50'
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>Miniaturas</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOsViewMode('lista')}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                    osViewMode === 'lista'
+                      ? 'bg-blue-600 text-white'
+                      : 'text-[#0F172A] dark:text-white hover:bg-blue-50 dark:hover:bg-blue-950/50'
+                  }`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                  <span>Lista</span>
+                </button>
+              </div>
+
+              <div className="relative w-full sm:w-64 lg:w-64 shrink-0">
+                <Search className="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={osSearch}
+                  onChange={(e) => setOsSearch(e.target.value)}
+                  placeholder="Buscar OS #, cliente, aparelho..."
+                  className="w-full min-h-[44px] pl-9 pr-3.5 py-2 rounded-xl border border-blue-200 dark:border-blue-900/60 bg-white dark:bg-zinc-950 text-xs text-zinc-950 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
             </div>
           </div>
 
-          {/* Individual Loose OS Cards (Zero yellow wrapper or yellow border) */}
+          {/* OS / Notas de Serviço: Miniaturas ou Lista Limpa (Branco, Azul e Preto) */}
           {activeTabOsList.length === 0 ? (
             <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-zinc-950 p-10 text-center text-sm text-zinc-600 dark:text-zinc-400">
-              Nenhuma OS encontrada nesta aba financeira.
+              Nenhuma OS ou Nota de Serviço encontrada nesta aba financeira.
+            </div>
+          ) : osViewMode === 'miniaturas' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+              {activeTabOsList.map((os) => {
+                const statusMeta = resolveOsStatusMeta(os.status, customStatuses);
+                const waitingDays = getOsWaitingDays(os);
+                const isOverdue30 = osTab === 'AGUARDANDO_PAGAMENTO' && waitingDays > 30;
+                const linkedFin = (transacoesByOsId.get(os.id) || []).find((t) => t.tipo === 'RECEBER');
+                const previewNote =
+                  (os.observacoes_nota || '').trim() ||
+                  (linkedFin?.observacoes &&
+                  !linkedFin.observacoes.startsWith('Lançamento vinculado à OS') &&
+                  !linkedFin.observacoes.startsWith('Atualizado pelo Financeiro')
+                    ? linkedFin.observacoes.trim()
+                    : '');
+                const {cost: partsCost} = estimateOsPartsCost(
+                  os,
+                  pecas,
+                  Number(fallbackPartsCostPct) || 50,
+                );
+                const netProfit =
+                  Number(os.valor_total || 0) -
+                  partsCost -
+                  (Number(os.valor_total || 0) * Math.max(0, Number(os.comissao_percentual || 0))) / 100;
+                const thumbUrl = os.fotos_urls?.[0] || '';
+
+                return (
+                  <div
+                    key={os.id}
+                    className="rounded-xl border border-blue-200 dark:border-blue-800 bg-white dark:bg-[#0F172A] overflow-hidden flex flex-col justify-between shadow-[0_1px_2px_rgba(37,99,235,0.06)] hover:border-blue-600 transition-colors"
+                  >
+                    {/* Thumbnail header */}
+                    <div className="relative h-28 bg-[#0F172A] flex items-center justify-between overflow-hidden border-b border-blue-800/60">
+                      {thumbUrl ? (
+                        <img
+                          src={thumbUrl}
+                          alt={`OS #${os.numero_os}`}
+                          referrerPolicy="no-referrer"
+                          className="absolute inset-0 w-full h-full object-cover opacity-35"
+                        />
+                      ) : null}
+                      <div className="relative z-10 w-full h-full p-3 flex flex-col justify-between bg-gradient-to-t from-[#0F172A]/95 via-[#0F172A]/70 to-[#0F172A]/50">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="px-2 py-0.5 rounded-md bg-blue-600 text-white font-mono text-xs font-bold">
+                            OS #{os.numero_os}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-white text-[#0F172A] text-[10px] font-bold truncate max-w-[140px]">
+                            {statusMeta.shortLabel}
+                          </span>
+                        </div>
+                        <div className="flex items-end justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-white truncate">{os.cliente_nome}</p>
+                            <p className="text-[11px] text-blue-200 truncate">{os.equipamento}</p>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <p className="text-sm font-display font-bold font-mono tabular-nums text-white">
+                              {formatCurrency(os.valor_total)}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Compact body */}
+                    <div className="p-3 space-y-2.5 flex-1 flex flex-col justify-between">
+                      <div className="space-y-2">
+                        {isOverdue30 && (
+                          <div className="rounded-md bg-[#0F172A] text-white px-2.5 py-1.5 flex items-center justify-between text-[11px] font-semibold">
+                            <span className="inline-flex items-center gap-1">
+                              <AlertCircle className="w-3.5 h-3.5 text-blue-400" />
+                              <span>Em atraso</span>
+                            </span>
+                            <span className="font-mono text-blue-300">{waitingDays}d</span>
+                          </div>
+                        )}
+
+                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-zinc-600 dark:text-blue-200">
+                          <span>{formatDate(os.data_entrada)}</span>
+                          <span className="font-semibold text-blue-700 dark:text-blue-400">
+                            Lucro: {formatCurrency(netProfit)}
+                          </span>
+                        </div>
+
+                        {linkedFin?.forma_pagamento && (
+                          <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-300 truncate">
+                            Pgto: {linkedFin.forma_pagamento}
+                          </p>
+                        )}
+
+                        {previewNote ? (
+                          <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/60 dark:bg-zinc-950 px-2.5 py-1.5 text-[11px] text-[#0F172A] dark:text-white line-clamp-2">
+                            <strong>Obs.:</strong> {previewNote}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBlocked}
+                            onClick={() => openOsReceiveModal(os)}
+                            className="w-full text-left rounded-lg border border-dashed border-blue-300 dark:border-blue-800 px-2.5 py-1.5 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/40 cursor-pointer"
+                          >
+                            + Inserir observação da Nota
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-blue-100 dark:border-blue-900">
+                        <select
+                          value={os.status}
+                          disabled={isBlocked || updatingOsId === os.id}
+                          onChange={(e) => handleOsStatusUpdateFromFinanceiro(os, e.target.value as OsStatus)}
+                          aria-label={`Alterar status da OS #${os.numero_os}`}
+                          className="w-full rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 px-2.5 py-1.5 text-[11px] font-semibold text-[#0F172A] dark:text-white cursor-pointer disabled:opacity-50"
+                        >
+                          {statusOptions.map((opt) => (
+                            <option key={opt.codigo} value={opt.codigo}>
+                              {opt.nome}
+                            </option>
+                          ))}
+                          {!statusOptions.some((o) => o.codigo === os.status) && (
+                            <option value={os.status}>{os.status}</option>
+                          )}
+                        </select>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBlocked || updatingOsId === os.id}
+                            onClick={() => openOsReceiveModal(os)}
+                            className="flex-1 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-[11px] font-semibold text-white cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1"
+                            title="Recebimento e Observações da Nota de Serviço"
+                          >
+                            <MessageSquareText className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">Receber / Obs.</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={sharingId === os.id}
+                            onClick={() => handleShareOsFromFinanceiro(os)}
+                            className="min-h-[36px] px-2 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-600 hover:text-white cursor-pointer"
+                            title="Compartilhar Nota / OS via WhatsApp"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                          </button>
+                          {onPrintOs && (
+                            <button
+                              type="button"
+                              onClick={() => onPrintOs(os, isOsPaidStatus(os.status) ? 'nota_servico' : 'os')}
+                              className="min-h-[36px] px-2 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-white dark:bg-zinc-950 text-[#0F172A] dark:text-white hover:text-blue-600 cursor-pointer"
+                              title="Imprimir / PDF"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={isBlocked}
+                            onClick={() => openCancelNotaFromOs(os)}
+                            className="min-h-[36px] px-2 py-1.5 rounded-lg border border-[#0F172A] bg-[#0F172A] hover:bg-black text-white cursor-pointer disabled:opacity-50"
+                            title="Cancelar Nota de Serviço"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1214,14 +1508,14 @@ export const FinanceiroView: React.FC<Props> = ({
                     key={os.id}
                     className="rounded-xl border border-blue-200/80 dark:border-blue-900/70 bg-white dark:bg-zinc-950 p-4 sm:p-5 space-y-3 shadow-[0_1px_2px_rgba(37,99,235,0.05)]"
                   >
-                    {/* Overdue > 30 days alert in Tab 1 (discrete dark/blue/red styling — zero yellow) */}
+                    {/* Overdue > 30 days alert in Tab 1 (Branco, Azul e Preto) */}
                     {isOverdue30 && (
-                      <div className="rounded-lg bg-zinc-950 border border-red-500/80 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-red-400">
-                          <AlertCircle className="w-4 h-4 shrink-0" />
+                      <div className="rounded-lg bg-[#0F172A] border border-blue-600 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+                          <AlertCircle className="w-4 h-4 text-blue-400 shrink-0" />
                           <span>OS em atraso de pagamento</span>
                         </span>
-                        <span className="font-mono tabular-nums text-[11px] font-bold text-white bg-red-600 px-2 py-0.5 rounded">
+                        <span className="font-mono tabular-nums text-[11px] font-bold text-white bg-blue-600 px-2 py-0.5 rounded">
                           {waitingDays} dias
                         </span>
                       </div>
@@ -1234,7 +1528,7 @@ export const FinanceiroView: React.FC<Props> = ({
                             OS #{os.numero_os}
                           </span>
                           <span
-                            className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold ${statusMeta.colorClass}`}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 text-[#0F172A] text-[11px] font-semibold"
                           >
                             {statusMeta.label}
                           </span>
@@ -1342,9 +1636,9 @@ export const FinanceiroView: React.FC<Props> = ({
                           <Wallet className="w-3.5 h-3.5" />
                           <span>
                             {osTab === 'AGUARDANDO_PAGAMENTO'
-                              ? 'Receber / Nota'
+                              ? 'Receber / Obs. Nota'
                               : osTab === 'PAGO_RETIRADA_PENDENTE'
-                                ? 'Entregar / Nota'
+                                ? 'Entregar / Obs. Nota'
                                 : 'Pgto / Obs. Nota'}
                           </span>
                         </button>
@@ -1367,6 +1661,16 @@ export const FinanceiroView: React.FC<Props> = ({
                             <Printer className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          disabled={isBlocked}
+                          onClick={() => openCancelNotaFromOs(os)}
+                          className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-[#0F172A] bg-[#0F172A] hover:bg-black text-white text-xs font-semibold cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                          title="Cancelar Nota de Serviço"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Cancelar Nota</span>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1382,11 +1686,7 @@ export const FinanceiroView: React.FC<Props> = ({
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-xl border border-blue-700 bg-gradient-to-br from-blue-600 to-blue-700 text-white p-4 shadow-sm">
               <p className="text-xs text-blue-100">Saldo Realizado</p>
-              <p
-                className={`mt-1 text-xl font-display font-bold font-mono tabular-nums ${
-                  totals.saldo >= 0 ? 'text-white' : 'text-red-200'
-                }`}
-              >
+              <p className="mt-1 text-xl font-display font-bold font-mono tabular-nums text-white">
                 {formatCurrency(totals.saldo)}
               </p>
             </div>
@@ -1402,9 +1702,9 @@ export const FinanceiroView: React.FC<Props> = ({
                 {formatCurrency(totals.aReceber)}
               </p>
             </div>
-            <div className="rounded-xl border border-zinc-900 dark:border-blue-900/60 bg-zinc-950 text-white p-4 shadow-sm">
+            <div className="rounded-xl border border-[#0F172A] dark:border-blue-900/60 bg-[#0F172A] text-white p-4 shadow-sm">
               <p className="text-xs text-blue-200">A Pagar (Pendente)</p>
-              <p className="mt-1 text-xl font-display font-bold font-mono tabular-nums text-red-400">
+              <p className="mt-1 text-xl font-display font-bold font-mono tabular-nums text-white">
                 {formatCurrency(totals.aPagar)}
               </p>
             </div>
@@ -1489,7 +1789,7 @@ export const FinanceiroView: React.FC<Props> = ({
                               {t.tipo === 'RECEBER' ? (
                                 <ArrowDownLeft className="w-4 h-4 text-blue-600 shrink-0" />
                               ) : (
-                                <ArrowUpRight className="w-4 h-4 text-red-600 shrink-0" />
+                                <ArrowUpRight className="w-4 h-4 text-[#0F172A] dark:text-white shrink-0" />
                               )}
                               <div className="min-w-0">
                                 <p className="font-medium text-zinc-950 dark:text-white truncate">
@@ -1540,9 +1840,7 @@ export const FinanceiroView: React.FC<Props> = ({
                                     handleLinkedOsStatusChange(t, linkedOs, e.target.value as OsStatus)
                                   }
                                   title="Alterar status da OS vinculada pelo Financeiro"
-                                  className={`rounded-md border px-1.5 py-0.5 text-[11px] font-medium cursor-pointer disabled:opacity-50 ${
-                                    resolveOsStatusMeta(linkedOs.status, customStatuses).colorClass
-                                  }`}
+                                  className="rounded-md border border-blue-200 bg-white dark:bg-zinc-950 px-1.5 py-0.5 text-[11px] font-medium text-[#0F172A] dark:text-white cursor-pointer disabled:opacity-50"
                                 >
                                   {statusOptions.map((opt) => (
                                     <option
@@ -1561,7 +1859,7 @@ export const FinanceiroView: React.FC<Props> = ({
                             className={`py-3 px-4 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
                               t.tipo === 'RECEBER'
                                 ? 'text-blue-700 dark:text-blue-400'
-                                : 'text-red-600 dark:text-red-400'
+                                : 'text-[#0F172A] dark:text-white'
                             }`}
                           >
                             {t.tipo === 'RECEBER' ? '+' : '-'} {formatCurrency(t.valor)}
@@ -1571,9 +1869,18 @@ export const FinanceiroView: React.FC<Props> = ({
                               <>
                                 <button
                                   type="button"
+                                  disabled={isBlocked}
+                                  onClick={() => openCancelNotaFromTransacao(t)}
+                                  className="p-1.5 rounded-lg text-[#0F172A] dark:text-white hover:bg-blue-50 dark:hover:bg-blue-950/50 disabled:opacity-40 cursor-pointer"
+                                  title="Cancelar Nota de Serviço"
+                                >
+                                  <XCircle className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
                                   disabled={sharingId === t.id}
                                   onClick={() => handleShareNotaServico(t)}
-                                  className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 disabled:opacity-40 cursor-pointer"
+                                  className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 disabled:opacity-40 cursor-pointer ml-1"
                                   title="Enviar PDF da Nota de Serviço via WhatsApp"
                                 >
                                   <Share2 className="w-4 h-4" />
@@ -1600,7 +1907,7 @@ export const FinanceiroView: React.FC<Props> = ({
                               type="button"
                               onClick={() => handleDelete(t.id)}
                               disabled={isBlocked}
-                              className="p-1.5 rounded-lg text-zinc-600 dark:text-zinc-300 hover:text-red-600 cursor-pointer ml-1"
+                              className="p-1.5 rounded-lg text-zinc-600 dark:text-zinc-300 hover:text-[#0F172A] dark:hover:text-white cursor-pointer ml-1"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -1633,7 +1940,7 @@ export const FinanceiroView: React.FC<Props> = ({
               </button>
             </div>
             {error && (
-              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300">
+              <div className="mt-4 rounded-lg border border-[#0F172A] bg-[#0F172A] p-3 text-xs text-white">
                 {error}
               </div>
             )}
@@ -1909,7 +2216,7 @@ export const FinanceiroView: React.FC<Props> = ({
             </div>
 
             {error && (
-              <div className="mt-4 rounded-lg border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300">
+              <div className="mt-4 rounded-lg border border-[#0F172A] bg-[#0F172A] p-3 text-xs text-white">
                 {error}
               </div>
             )}
@@ -2024,6 +2331,107 @@ export const FinanceiroView: React.FC<Props> = ({
                   className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
                 >
                   {osPaySaving ? 'Salvando...' : 'Confirmar Recebimento e Salvar Nota'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Cancelar Nota de Serviço (Estritamente Preto, Branco e Azul) */}
+      {(cancelNotaOs || cancelNotaTransacao) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/80 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-md rounded-2xl border-2 border-[#0F172A] bg-white p-6 shadow-2xl my-6 text-[#0F172A]">
+            <div className="flex items-center justify-between pb-3 border-b border-blue-200">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-[#0F172A] text-white flex items-center justify-center shrink-0">
+                  <XCircle className="w-5 h-5 text-blue-400" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-[#0F172A]">Cancelar Nota de Serviço</h3>
+                  <p className="text-xs text-[#0F172A]/75">
+                    {cancelNotaOs
+                      ? `OS #${cancelNotaOs.numero_os} · ${cancelNotaOs.cliente_nome}`
+                      : cancelNotaTransacao?.descricao}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelNotaOs(null);
+                  setCancelNotaTransacao(null);
+                }}
+                className="p-1.5 rounded-lg text-[#0F172A] hover:bg-blue-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {error && (
+              <div className="mt-4 rounded-lg border border-[#0F172A] bg-[#0F172A] p-3 text-xs text-white">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleConfirmCancelNota} className="mt-4 space-y-4">
+              <div className="rounded-xl border border-blue-200 bg-blue-50 p-3.5 text-xs text-[#0F172A] space-y-1">
+                <p className="font-semibold">Esta ação irá:</p>
+                <ul className="list-disc pl-4 space-y-0.5">
+                  <li>Remover o lançamento de entrada financeira vinculado a esta Nota de Serviço.</li>
+                  {cancelNotaOs && (
+                    <li>Zerar os valores recebidos (Pix / Dinheiro / Cartão) registrados na OS.</li>
+                  )}
+                </ul>
+              </div>
+
+              {cancelNotaOs && (
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F172A] mb-1">
+                    Novo status da OS #{cancelNotaOs.numero_os} após cancelamento
+                  </label>
+                  <select
+                    value={cancelNotaTargetStatus}
+                    onChange={(e) => setCancelNotaTargetStatus(e.target.value as OsStatus)}
+                    className="w-full rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-[#0F172A]"
+                  >
+                    <option value="PRONTA">Reabrir como Pronta (PRONTA)</option>
+                    <option value="ABERTA">Reabrir como Aberta (ABERTA)</option>
+                    <option value="ABANDONADO">Encerrar como Abandonado (ABANDONADO)</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0F172A] mb-1">
+                  Motivo / Observação do Cancelamento (opcional)
+                </label>
+                <textarea
+                  rows={2}
+                  value={cancelNotaReason}
+                  onChange={(e) => setCancelNotaReason(e.target.value)}
+                  placeholder="Ex: Lançamento duplicado, erro de valor, serviço cancelado pelo cliente..."
+                  className="w-full rounded-lg border border-blue-300 bg-white px-3 py-2 text-xs text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelNotaOs(null);
+                    setCancelNotaTransacao(null);
+                  }}
+                  className="px-4 py-2 rounded-lg border border-[#0F172A] bg-white hover:bg-blue-50 text-xs font-semibold text-[#0F172A] cursor-pointer"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="submit"
+                  disabled={cancellingNota}
+                  className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-xs font-semibold text-white cursor-pointer"
+                >
+                  {cancellingNota ? 'Cancelando Nota...' : 'Confirmar Cancelamento'}
                 </button>
               </div>
             </form>

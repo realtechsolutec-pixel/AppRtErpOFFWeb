@@ -2,6 +2,7 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import type {Session} from '@supabase/supabase-js';
 import {
   BookOpen,
+  Bot,
   Calculator,
   CalendarClock,
   ClipboardList,
@@ -22,6 +23,7 @@ import type {
   AssinaturaSaas,
   Cliente,
   ConfigAgendamento,
+  ConfigIaEmpresa,
   ConfiguracoesOficina,
   CotacaoPreco,
   Funcionario,
@@ -56,6 +58,7 @@ import {FuncionariosView} from './views/FuncionariosView';
 import {ConfiguracoesView} from './views/ConfiguracoesView';
 import {ServicosPrecificacaoView} from './views/ServicosPrecificacaoView';
 import {AgendamentoVisitasView} from './views/AgendamentoVisitasView';
+import {AtendimentoIAView} from './views/AtendimentoIAView';
 
 interface NavItem {
   id: AppSection;
@@ -68,6 +71,7 @@ const NAV_ITEMS: NavItem[] = [
   {id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard},
   {id: 'ordens', label: 'Ordens de Serviço', icon: ClipboardList},
   {id: 'agendamentos', label: 'Visitas Técnicas', icon: CalendarClock},
+  {id: 'atendimento_ia', label: 'Atendimento IA', icon: Bot, adminOnly: true},
   {id: 'clientes', label: 'Clientes', icon: Users},
   {id: 'estoque', label: 'Peças e Estoque', icon: Package},
   {id: 'pdv', label: 'PDV / Vendas', icon: ShoppingCart},
@@ -131,6 +135,8 @@ export default function App() {
   const [configAgendamento, setConfigAgendamento] = useState<ConfigAgendamento | null>(null);
   const [visitas, setVisitas] = useState<VisitaTecnica[]>([]);
   const [visitasLoadError, setVisitasLoadError] = useState<string | null>(null);
+  const [configIa, setConfigIa] = useState<ConfigIaEmpresa | null>(null);
+  const [configIaLoadError, setConfigIaLoadError] = useState<string | null>(null);
   const [customStatuses, setCustomStatuses] = useState<StatusOsConfig[]>([]);
   const [statusLoadError, setStatusLoadError] = useState<string | null>(null);
   const [osPrefillDraft, setOsPrefillDraft] = useState<OsPrefillDraft | null>(null);
@@ -247,6 +253,7 @@ export default function App() {
           cfgAgRes,
           visitasRes,
           statusOsRes,
+          cfgIaRes,
         ] = await Promise.all([
           supabase.from('configuracoes_oficina').select('*').eq('user_id', effectiveOwner).maybeSingle(),
           supabase.from('assinaturas_saas').select('*').eq('owner_user_id', effectiveOwner).maybeSingle(),
@@ -266,6 +273,7 @@ export default function App() {
             .order('data_visita', {ascending: true})
             .order('created_at', {ascending: false}),
           supabase.from('status_os_config').select('*').order('ordem', {ascending: true}),
+          supabase.from('config_ia_empresas').select('*').eq('owner_id', effectiveOwner).limit(1).maybeSingle(),
         ]);
 
         let finalSub = (subRes.data as AssinaturaSaas) || null;
@@ -336,6 +344,14 @@ export default function App() {
           setCustomStatuses(statusList);
         }
 
+        if (cfgIaRes.error) {
+          setConfigIaLoadError(extractErrorMessage(cfgIaRes.error));
+          setConfigIa(null);
+        } else {
+          setConfigIaLoadError(null);
+          setConfigIa((cfgIaRes.data as ConfigIaEmpresa) || null);
+        }
+
         if (effectiveAdmin) {
           const [finRes, metasRes] = await Promise.all([
             supabase.from('transacoes_financeiras').select('*').order('data_vencimento', {ascending: false}),
@@ -397,6 +413,7 @@ export default function App() {
       'config_agendamento',
       'visitas_tecnicas',
       'status_os_config',
+      'config_ia_empresas',
     ];
 
     let channel = supabase.channel(`rterp-sync-${session.user.id}`);
@@ -795,6 +812,18 @@ export default function App() {
                     });
                     setSection('ordens');
                   }}
+                  onRefresh={loadWorkshopData}
+                />
+              )}
+
+              {section === 'atendimento_ia' && isAdmin && (
+                <AtendimentoIAView
+                  userId={session.user.id}
+                  ownerId={ownerId}
+                  isBlocked={isBlocked}
+                  config={config}
+                  configIa={configIa}
+                  configIaLoadError={configIaLoadError}
                   onRefresh={loadWorkshopData}
                 />
               )}

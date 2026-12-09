@@ -384,10 +384,28 @@ export interface OsPrefillDraft {
   prioridade: OsPrioridade;
 }
 
+export interface ConfigIaEmpresa {
+  id?: string;
+  owner_id: string;
+  instancia: string;
+  nome_empresa?: string | null;
+  whatsapp_responsavel?: string | null;
+  grupo_transbordo?: string | null;
+  ia_ativa?: boolean;
+  prompt_personalizado?: string | null;
+  mensagem_boas_vindas?: string | null;
+  notificar_vendas_pdv?: boolean;
+  notificar_transbordo?: boolean;
+  whatsapp_conectado?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export type AppSection =
   | 'dashboard'
   | 'ordens'
   | 'agendamentos'
+  | 'atendimento_ia'
   | 'clientes'
   | 'estoque'
   | 'pdv'
