@@ -19,8 +19,8 @@ export default defineConfig(() => {
           name: 'RTerp — Gestão de Assistência Técnica e Oficina',
           short_name: 'RTerp',
           description: 'ERP completo para Assistência Técnica e Oficina: Ordens de Serviço, Estoque, PDV, Catálogo Online e Financeiro.',
-          theme_color: '#1d4ed8',
-          background_color: '#ffffff',
+          theme_color: '#0f172a',
+          background_color: '#f8fafc',
           display: 'standalone',
           orientation: 'any',
           start_url: '/',
@@ -55,7 +55,6 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           navigateFallback: '/index.html',
           runtimeCaching: [
@@ -119,7 +118,7 @@ export default defineConfig(() => {
       },
     },
     server: {
-      hmr: false,
+      hmr: process.env.DISABLE_HMR !== 'true',
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
   };
