@@ -41,6 +41,7 @@ import type {
 } from './types/database';
 import {isSupabaseConfigured, supabase} from './lib/supabase';
 import {extractErrorMessage, todayIsoDate} from './lib/formatters';
+import {getFriendlySaasPlanName, normalizeConfigIaEmpresa} from './lib/saasPlans';
 import {AuthScreen} from './components/AuthScreen';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAControls';
 import {SaaSBlockedBanner} from './components/SaaSBlockedBanner';
@@ -71,7 +72,7 @@ const NAV_ITEMS: NavItem[] = [
   {id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard},
   {id: 'ordens', label: 'Ordens de Serviço', icon: ClipboardList},
   {id: 'agendamentos', label: 'Visitas Técnicas', icon: CalendarClock},
-  {id: 'atendimento_ia', label: 'Atendimento IA', icon: Bot, adminOnly: true},
+  {id: 'atendimento_ia', label: 'Atendente IA (WhatsApp)', icon: Bot, adminOnly: true},
   {id: 'clientes', label: 'Clientes', icon: Users},
   {id: 'estoque', label: 'Peças e Estoque', icon: Package},
   {id: 'pdv', label: 'PDV / Vendas', icon: ShoppingCart},
@@ -349,7 +350,7 @@ export default function App() {
           setConfigIa(null);
         } else {
           setConfigIaLoadError(null);
-          setConfigIa((cfgIaRes.data as ConfigIaEmpresa) || null);
+          setConfigIa(normalizeConfigIaEmpresa((cfgIaRes.data as ConfigIaEmpresa) || null));
         }
 
         if (effectiveAdmin) {
@@ -560,6 +561,9 @@ export default function App() {
           <div className="px-3 py-2.5 rounded-xl bg-blue-900/50 dark:bg-blue-950/70 ring-1 ring-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]">
             <p className="text-xs font-semibold text-white truncate">{currentUserName}</p>
             <p className="text-[11px] text-blue-100 truncate">{session.user.email}</p>
+            <p className="text-[11px] text-blue-200/90 truncate mt-0.5">
+              {getFriendlySaasPlanName(assinatura, configIa)}
+            </p>
           </div>
           <button
             type="button"
@@ -708,8 +712,12 @@ export default function App() {
         <main className="no-print flex-1 max-w-[1440px] w-full mx-auto p-4 sm:p-6">
           <SaaSBlockedBanner
             assinatura={assinatura}
+            configIa={configIa}
+            config={config}
+            ownerId={ownerId || session.user.id}
             isBlocked={isBlocked}
             daysRemaining={daysRemaining}
+            onRefresh={() => loadWorkshopData(false)}
           />
 
           {loadError && (
@@ -822,6 +830,7 @@ export default function App() {
                   ownerId={ownerId}
                   isBlocked={isBlocked}
                   config={config}
+                  assinatura={assinatura}
                   configIa={configIa}
                   configIaLoadError={configIaLoadError}
                   onRefresh={loadWorkshopData}
@@ -911,6 +920,7 @@ export default function App() {
                   isAdmin={isAdmin}
                   config={config}
                   assinatura={assinatura}
+                  configIa={configIa}
                   customStatuses={customStatuses}
                   statusLoadError={statusLoadError}
                   onRefresh={loadWorkshopData}
