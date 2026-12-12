@@ -1,13 +1,17 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {
+  Bot,
   CheckCircle2,
   Copy,
   Database,
   ExternalLink,
   ImagePlus,
   ListChecks,
+  Loader2,
+  MessageCircle,
   Pencil,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Store,
   Trash2,
@@ -15,7 +19,9 @@ import {
 } from 'lucide-react';
 import type {
   AssinaturaSaas,
+  ConfigIaEmpresa,
   ConfiguracoesOficina,
+  SaasPlanCode,
   StatusOsCategoria,
   StatusOsConfig,
 } from '../types/database';
@@ -27,8 +33,15 @@ import {
   formatDate,
   getStatusColorClass,
 } from '../lib/formatters';
+import {
+  buildSupportWhatsAppUrl,
+  createMercadoPagoCheckout,
+  getFriendlySaasPlanName,
+  openExternalCheckoutLink,
+  verifyMercadoPagoPayment,
+} from '../lib/saasPlans';
 import {STATUS_OS_SQL_SCRIPT} from '../lib/statusOsSql';
-import {sanitizeExternalUrl, supabase, uploadImageAsWebP} from '../lib/supabase';
+import {supabase, uploadImageAsWebP} from '../lib/supabase';
 import {PWAInstallButton} from '../components/PWAControls';
 
 interface Props {
@@ -36,6 +49,7 @@ interface Props {
   isAdmin: boolean;
   config: ConfiguracoesOficina | null;
   assinatura: AssinaturaSaas | null;
+  configIa?: ConfigIaEmpresa | null;
   customStatuses?: StatusOsConfig[];
   statusLoadError?: string | null;
   onRefresh: () => Promise<void>;
@@ -53,6 +67,7 @@ export const ConfiguracoesView: React.FC<Props> = ({
   isAdmin,
   config,
   assinatura,
+  configIa = null,
   customStatuses = [],
   statusLoadError = null,
   onRefresh,
@@ -105,6 +120,13 @@ export const ConfiguracoesView: React.FC<Props> = ({
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
   const [sqlModalOpen, setSqlModalOpen] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+
+  // SaaS Mercado Pago Checkout states
+  const [loadingPlan, setLoadingPlan] = useState<SaasPlanCode | null>(null);
+  const [verifyingPlan, setVerifyingPlan] = useState(false);
+  const [saasCheckoutUrl, setSaasCheckoutUrl] = useState<string | null>(null);
+  const [saasStatusMsg, setSaasStatusMsg] = useState<string | null>(null);
+  const [saasErrorMsg, setSaasErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!config) return;
@@ -346,41 +368,151 @@ export const ConfiguracoesView: React.FC<Props> = ({
     }
   };
 
-  const safePayUrl = sanitizeExternalUrl(assinatura?.link_pagamento);
+  const friendlyPlanName = getFriendlySaasPlanName(assinatura, configIa);
+  const supportUrl = buildSupportWhatsAppUrl(config, assinatura);
+
+  const handleCheckoutSaas = async (planCode: SaasPlanCode) => {
+    setLoadingPlan(planCode);
+    setSaasErrorMsg(null);
+    setSaasStatusMsg(null);
+    try {
+      const res = await createMercadoPagoCheckout({
+        planCode,
+        ownerId,
+        assinatura,
+      });
+      setSaasCheckoutUrl(res.checkoutUrl);
+      openExternalCheckoutLink(res.checkoutUrl);
+      setSaasStatusMsg(
+        'Checkout Mercado Pago aberto! Após pagar, clique em "Já paguei / Verificar Liberação".',
+      );
+    } catch (err) {
+      setSaasErrorMsg(extractErrorMessage(err));
+    } finally {
+      setLoadingPlan(null);
+    }
+  };
+
+  const handleVerifySaas = async () => {
+    setVerifyingPlan(true);
+    setSaasErrorMsg(null);
+    setSaasStatusMsg(null);
+    try {
+      const res = await verifyMercadoPagoPayment(ownerId);
+      await onRefresh();
+      setSaasStatusMsg(res.message);
+    } catch (err) {
+      setSaasErrorMsg(extractErrorMessage(err));
+    } finally {
+      setVerifyingPlan(false);
+    }
+  };
 
   return (
     <div className="space-y-6 max-w-4xl">
       {/* Assinatura SaaS & PWA */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-zinc-950 p-5 space-y-2 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
-          <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
-            <ShieldCheck className="w-4 h-4 text-blue-600" />
-            <span>Assinatura SaaS RTerp</span>
+        <div className="rounded-xl border border-blue-200/80 dark:border-blue-900/60 bg-white dark:bg-zinc-950 p-5 space-y-3 shadow-[0_1px_2px_rgba(37,99,235,0.05)]">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-zinc-950 dark:text-white">
+              <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
+              <span>Assinatura SaaS RTerp</span>
+            </div>
+            {assinatura && (
+              <span className="text-[11px] font-bold uppercase tracking-wide text-[#2563EB]">
+                {assinatura.status}
+              </span>
+            )}
           </div>
-          {assinatura ? (
-            <div className="text-xs space-y-1 text-zinc-700 dark:text-zinc-300">
-              <p>
-                Plano: <strong className="text-blue-700 dark:text-blue-400">{assinatura.plano}</strong> · Status: <strong>{assinatura.status}</strong>
-              </p>
+
+          <div className="text-xs space-y-1 text-zinc-700 dark:text-zinc-300">
+            <p>
+              Plano Atual:{' '}
+              <strong className="text-[#2563EB] dark:text-blue-400">{friendlyPlanName}</strong>
+            </p>
+            {assinatura ? (
               <p className="font-mono tabular-nums">
                 Vencimento: {formatDate(assinatura.data_vencimento)} ·{' '}
                 {formatCurrency(assinatura.valor_mensalidade)}/mês
               </p>
-              {safePayUrl && (
-                <a
-                  href={safePayUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium pt-1 hover:underline"
-                >
-                  <span>Portal de Pagamento</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+            ) : (
+              <p className="text-zinc-600 dark:text-zinc-400">
+                Escolha um plano abaixo para gerenciar ou contratar via Mercado Pago.
+              </p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+            <button
+              type="button"
+              disabled={loadingPlan !== null}
+              onClick={() => handleCheckoutSaas('APP_BASICO')}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#2563EB] hover:bg-[#1D4ED8] disabled:opacity-60 px-3 py-2 text-[11px] font-bold text-white cursor-pointer"
+            >
+              {loadingPlan === 'APP_BASICO' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <ShieldCheck className="w-3.5 h-3.5" />
               )}
-            </div>
-          ) : (
-            <p className="text-xs text-zinc-600 dark:text-zinc-400">
-              Licença ativa sem restrições cadastradas.
+              <span>Plano 1: R$ 69,90</span>
+            </button>
+            <button
+              type="button"
+              disabled={loadingPlan !== null}
+              onClick={() => handleCheckoutSaas('APP_PRO_IA')}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] hover:bg-black disabled:opacity-60 border border-[#2563EB]/50 px-3 py-2 text-[11px] font-bold text-white cursor-pointer"
+            >
+              {loadingPlan === 'APP_PRO_IA' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Bot className="w-3.5 h-3.5 text-blue-400" />
+              )}
+              <span>Plano 2 (IA): R$ 149,90</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              disabled={verifyingPlan}
+              onClick={handleVerifySaas}
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-[#2563EB] bg-white dark:bg-zinc-950 hover:bg-blue-50 dark:hover:bg-blue-950/40 px-3 py-1.5 text-[11px] font-semibold text-[#2563EB] cursor-pointer"
+            >
+              <RefreshCw className={`w-3 h-3 ${verifyingPlan ? 'animate-spin' : ''}`} />
+              <span>{verifyingPlan ? 'Verificando...' : 'Já paguei / Verificar Liberação'}</span>
+            </button>
+
+            <a
+              href={supportUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-blue-200 dark:border-blue-800 px-3 py-1.5 text-[11px] font-semibold text-zinc-900 dark:text-white hover:bg-blue-50 dark:hover:bg-blue-950/40"
+            >
+              <MessageCircle className="w-3 h-3 text-[#2563EB]" />
+              <span>Suporte</span>
+            </a>
+
+            {saasCheckoutUrl && (
+              <a
+                href={saasCheckoutUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#2563EB] underline"
+              >
+                <span>Abrir Checkout</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </div>
+
+          {saasStatusMsg && (
+            <p className="text-[11px] text-[#0F172A] dark:text-blue-200 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg px-2.5 py-1.5">
+              {saasStatusMsg}
+            </p>
+          )}
+          {saasErrorMsg && (
+            <p className="text-[11px] text-[#0F172A] dark:text-white bg-white dark:bg-zinc-900 border border-[#0F172A] dark:border-blue-500 rounded-lg px-2.5 py-1.5 font-semibold">
+              {saasErrorMsg}
             </p>
           )}
         </div>
