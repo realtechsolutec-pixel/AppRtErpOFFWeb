@@ -176,7 +176,7 @@ export async function createMercadoPagoCheckout(params: {
 
   throw new Error(
     payload.error ||
-      'Não foi possível gerar o checkout do Mercado Pago no momento. Verifique MERCADOPAGO_ACCESS_TOKEN ou entre em contato com o suporte.',
+      'Não foi possível gerar o checkout do Mercado Pago no momento. Tente novamente em instantes ou entre em contato com o suporte.',
   );
 }
 
@@ -240,12 +240,8 @@ export function buildSupportWhatsAppUrl(
   config?: ConfiguracoesOficina | null,
   assinatura?: AssinaturaSaas | null,
 ): string {
-  const envPhone = ((import.meta.env.VITE_SUPORTE_WHATSAPP as string | undefined) || '').replace(
-    /\D/g,
-    '',
-  );
   const storePhone = (config?.telefone || '').replace(/\D/g, '');
-  const rawDigits = envPhone || storePhone;
+  const rawDigits = storePhone;
   const normalizedPhone =
     rawDigits.length >= 10
       ? rawDigits.startsWith('55')

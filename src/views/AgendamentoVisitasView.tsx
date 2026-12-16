@@ -25,6 +25,8 @@ import {
   ShieldAlert,
   Smartphone,
   Trash2,
+  Volume2,
+  VolumeX,
   Wrench,
   X,
   XCircle,
@@ -46,7 +48,10 @@ import {sanitizeExternalUrl, supabase} from '../lib/supabase';
 import {VISITAS_TECNICAS_SQL_SCRIPT} from '../lib/visitasSql';
 
 interface Props {
+  ownerId: string;
   isBlocked: boolean;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
   clientes: Cliente[];
   configAgendamento: ConfigAgendamento | null;
   visitas: VisitaTecnica[];
@@ -56,7 +61,8 @@ interface Props {
 }
 
 const DEFAULT_CONFIG: ConfigAgendamento = {
-  id: 1,
+  id: '',
+  user_id: '',
   agendamento_ativo: true,
   horario_manha: '13:30 às 17:30',
   horario_tarde: '13:30 às 17:30',
@@ -289,7 +295,10 @@ function buildMapsUrl(v: VisitaTecnica): string {
 }
 
 export const AgendamentoVisitasView: React.FC<Props> = ({
+  ownerId,
   isBlocked,
+  soundEnabled,
+  onToggleSound,
   clientes,
   configAgendamento,
   visitas,
@@ -317,8 +326,7 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
   const [origemFilter, setOrigemFilter] = useState<'TODAS' | 'WhatsApp IA' | 'Aplicativo'>('TODAS');
   const [search, setSearch] = useState('');
 
-  // Realtime toast & confirmation WhatsApp prompt
-  const [realtimeToast, setRealtimeToast] = useState<VisitaTecnica | null>(null);
+  // Confirmation WhatsApp prompt & error states
   const [confirmedPromptVisit, setConfirmedPromptVisit] = useState<VisitaTecnica | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyVisitId, setBusyVisitId] = useState<string | null>(null);
@@ -364,42 +372,6 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
       setAvailMsg(effectiveConfig.mensagem_status || '');
     }
   }, [effectiveConfig, editingAvail]);
-
-  // Dedicated Realtime listener for instant WhatsApp IA toast notifications
-  useEffect(() => {
-    const channel = supabase
-      .channel('visitas-tecnicas-alerts')
-      .on(
-        'postgres_changes',
-        {event: 'INSERT', schema: 'public', table: 'visitas_tecnicas'},
-        (payload) => {
-          const novo = payload.new as VisitaTecnica;
-          if (novo && novo.id) {
-            setRealtimeToast(novo);
-          }
-          onRefresh();
-        },
-      )
-      .on(
-        'postgres_changes',
-        {event: 'UPDATE', schema: 'public', table: 'visitas_tecnicas'},
-        () => {
-          onRefresh();
-        },
-      )
-      .on(
-        'postgres_changes',
-        {event: '*', schema: 'public', table: 'config_agendamento'},
-        () => {
-          onRefresh();
-        },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [onRefresh]);
 
   const metrics = useMemo(() => {
     const aguardando = visitas.filter((v) => v.status === 'Aguardando Confirmação').length;
@@ -516,25 +488,51 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
       .slice(0, 8);
   }, [clientes, clienteNome]);
 
+  const saveTenantConfigAgendamento = async (
+    fields: Omit<ConfigAgendamento, 'id' | 'user_id'>,
+  ) => {
+    const cleanOwnerId = ownerId.trim();
+    if (!cleanOwnerId) {
+      throw new Error('Sessão da empresa não identificada. Recarregue o aplicativo.');
+    }
+
+    const {data: existingRow} = await supabase
+      .from('config_agendamento')
+      .select('id')
+      .eq('user_id', cleanOwnerId)
+      .limit(1)
+      .maybeSingle();
+
+    if (existingRow?.id) {
+      const {error: upErr} = await supabase
+        .from('config_agendamento')
+        .update({...fields, user_id: cleanOwnerId})
+        .eq('id', existingRow.id)
+        .eq('user_id', cleanOwnerId);
+      if (upErr) throw upErr;
+    } else {
+      const {error: inErr} = await supabase.from('config_agendamento').insert({
+        ...fields,
+        user_id: cleanOwnerId,
+      });
+      if (inErr) throw inErr;
+    }
+  };
+
   const handleToggleAgendamentoAtivo = async () => {
     setSavingAvail(true);
     setAvailError(null);
     setAvailFeedback(null);
     try {
       const nextActive = !effectiveConfig.agendamento_ativo;
-      const payload = {
-        id: 1,
+      await saveTenantConfigAgendamento({
         agendamento_ativo: nextActive,
         horario_manha: '13:30 às 17:30',
         horario_tarde: effectiveConfig.horario_tarde || '13:30 às 17:30',
         dias_disponiveis: effectiveConfig.dias_disponiveis || 'Segunda a Sexta',
         mensagem_status: effectiveConfig.mensagem_status || '',
         updated_at: new Date().toISOString(),
-      };
-      const {error: upErr} = await supabase
-        .from('config_agendamento')
-        .upsert(payload, {onConflict: 'id'});
-      if (upErr) throw upErr;
+      });
       setAvailFeedback(
         nextActive
           ? 'Agendamento liberado para o aplicativo e WhatsApp IA!'
@@ -554,19 +552,14 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
     setAvailError(null);
     setAvailFeedback(null);
     try {
-      const payload = {
-        id: 1,
+      await saveTenantConfigAgendamento({
         agendamento_ativo: effectiveConfig.agendamento_ativo,
         horario_manha: availTarde.trim() || '13:30 às 17:30',
         horario_tarde: availTarde.trim() || '13:30 às 17:30',
         dias_disponiveis: availDias.trim() || 'Segunda a Sexta',
         mensagem_status: availMsg.trim(),
         updated_at: new Date().toISOString(),
-      };
-      const {error: upErr} = await supabase
-        .from('config_agendamento')
-        .upsert(payload, {onConflict: 'id'});
-      if (upErr) throw upErr;
+      });
       setEditingAvail(false);
       setAvailFeedback('Disponibilidade atualizada!');
       await onRefresh();
@@ -684,7 +677,12 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
     setSaving(true);
     setModalError(null);
     try {
+      const cleanOwnerId = ownerId.trim();
+      if (!cleanOwnerId) {
+        throw new Error('Sessão da empresa não identificada. Recarregue o aplicativo.');
+      }
       const payload = {
+        user_id: cleanOwnerId,
         cliente_id: clienteId || null,
         cliente_nome: clienteNome.trim(),
         cliente_telefone: clienteTelefone.trim(),
@@ -705,7 +703,8 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
         const {error: upErr} = await supabase
           .from('visitas_tecnicas')
           .update(payload)
-          .eq('id', editing.id);
+          .eq('id', editing.id)
+          .eq('user_id', cleanOwnerId);
         if (upErr) throw upErr;
       } else {
         const {error: inErr} = await supabase.from('visitas_tecnicas').insert(payload);
@@ -726,10 +725,14 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
     setBusyVisitId(v.id);
     setActionError(null);
     try {
-      const {error: upErr} = await supabase
+      let query = supabase
         .from('visitas_tecnicas')
         .update({status: nextStatus})
         .eq('id', v.id);
+      if (ownerId) {
+        query = query.eq('user_id', ownerId);
+      }
+      const {error: upErr} = await query;
       if (upErr) throw upErr;
 
       if (nextStatus === 'Confirmada') {
@@ -747,7 +750,11 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
     setBusyVisitId(v.id);
     setActionError(null);
     try {
-      const {error: delErr} = await supabase.from('visitas_tecnicas').delete().eq('id', v.id);
+      let query = supabase.from('visitas_tecnicas').delete().eq('id', v.id);
+      if (ownerId) {
+        query = query.eq('user_id', ownerId);
+      }
+      const {error: delErr} = await query;
       if (delErr) throw delErr;
       await onRefresh();
     } catch (err) {
@@ -786,7 +793,7 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
     setRescheduleError(null);
     setActionError(null);
     try {
-      const {error: upErr} = await supabase
+      let query = supabase
         .from('visitas_tecnicas')
         .update({
           data_visita: rescheduleDate,
@@ -794,6 +801,10 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
           status: 'Confirmada',
         })
         .eq('id', rescheduleVisit.id);
+      if (ownerId) {
+        query = query.eq('user_id', ownerId);
+      }
+      const {error: upErr} = await query;
       if (upErr) throw upErr;
       setConfirmedPromptVisit({
         ...rescheduleVisit,
@@ -815,10 +826,14 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
     setSavingReschedule(true);
     setActionError(null);
     try {
-      const {error: upErr} = await supabase
+      let query = supabase
         .from('visitas_tecnicas')
         .update({status: 'Cancelada'})
         .eq('id', rescheduleVisit.id);
+      if (ownerId) {
+        query = query.eq('user_id', ownerId);
+      }
+      const {error: upErr} = await query;
       if (upErr) throw upErr;
       setRescheduleVisit(null);
       await onRefresh();
@@ -843,40 +858,6 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      {/* Realtime Toast when WhatsApp IA or App registers a new visit */}
-      {realtimeToast && (
-        <div className="fixed bottom-20 lg:bottom-6 right-4 z-50 max-w-sm rounded-2xl border-2 border-blue-600 bg-white p-4 shadow-xl space-y-2">
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex items-center gap-2 text-blue-700 font-semibold text-xs">
-              <BellRing className="w-4 h-4 shrink-0" />
-              <span>Nova Solicitação de Visita ({realtimeToast.origem})</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRealtimeToast(null)}
-              className="p-1 rounded-md text-[#0F172A] hover:bg-blue-50 cursor-pointer"
-              aria-label="Fechar notificação"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-          <p className="text-sm font-semibold text-[#0F172A]">{realtimeToast.cliente_nome}</p>
-          <p className="text-xs text-zinc-700">
-            {realtimeToast.tipo_servico} · {formatDate(realtimeToast.data_visita)} às{' '}
-            {realtimeToast.turno_horario}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setQuickFilter('AGUARDANDO');
-              setRealtimeToast(null);
-            }}
-            className="w-full min-h-[40px] rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
-          >
-            Ver Pendentes de Confirmação
-          </button>
-        </div>
-      )}
 
       {/* Table not created yet helper */}
       {visitasLoadError && (
@@ -1011,6 +992,25 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
             >
               <Settings2 className="w-4 h-4 text-blue-600" />
               <span>{editingAvail ? 'Fechar Edição' : 'Editar Horários / Status'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleSound}
+              aria-pressed={soundEnabled}
+              title={
+                soundEnabled
+                  ? 'Alerta sonoro ativo (clique para silenciar)'
+                  : 'Alerta sonoro silenciado (clique para ativar)'
+              }
+              className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                soundEnabled
+                  ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
+                  : 'border-[#0F172A] bg-white text-[#0F172A] hover:bg-blue-50'
+              }`}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+              <span>{soundEnabled ? 'Som Ativo' : 'Som Silenciado'}</span>
             </button>
 
             <button
@@ -2167,8 +2167,9 @@ export const AgendamentoVisitasView: React.FC<Props> = ({
                   Script SQL Supabase — Agendamento de Visita Técnica
                 </h3>
                 <p className="text-xs text-zinc-700">
-                  Cria <code className="font-mono">config_agendamento</code> (com id=1),{' '}
-                  <code className="font-mono">visitas_tecnicas</code>, ativa o Realtime e libera políticas RLS.
+                  Cria e migra <code className="font-mono">config_agendamento</code> e{' '}
+                  <code className="font-mono">visitas_tecnicas</code> com isolamento por{' '}
+                  <code className="font-mono">user_id</code>, ativa Realtime e RLS multi-tenant.
                 </p>
               </div>
               <button

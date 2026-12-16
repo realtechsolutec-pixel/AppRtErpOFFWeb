@@ -1,6 +1,7 @@
-import React, {useCallback, useEffect, useMemo, useState} from 'react';
+import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {Session} from '@supabase/supabase-js';
 import {
+  BellRing,
   BookOpen,
   Bot,
   Calculator,
@@ -16,6 +17,8 @@ import {
   ShoppingCart,
   Sun,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import type {
@@ -40,11 +43,24 @@ import type {
   VisitaTecnica,
 } from './types/database';
 import {isSupabaseConfigured, supabase} from './lib/supabase';
-import {extractErrorMessage, todayIsoDate} from './lib/formatters';
+import {extractErrorMessage, formatDate, todayIsoDate} from './lib/formatters';
 import {getFriendlySaasPlanName, normalizeConfigIaEmpresa} from './lib/saasPlans';
+import {
+  getSoundAlertEnabled,
+  playAppointmentAlertSound,
+  setSoundAlertEnabled,
+  unlockAlertAudio,
+} from './lib/soundAlerts';
+import {
+  hasLocalTermsAccepted,
+  syncTermsAcceptanceToSupabase,
+  TERMS_PENDING_SYNC_KEY,
+  TERMS_VERSION,
+} from './lib/termsOfUse';
 import {AuthScreen} from './components/AuthScreen';
 import {OfflineIndicator, PWAInstallButton} from './components/PWAControls';
 import {SaaSBlockedBanner} from './components/SaaSBlockedBanner';
+import {TermsAcceptanceModal} from './components/TermsAcceptanceModal';
 import {PrintReceiptModal} from './components/PrintReceiptModal';
 import type {OsDocumentKind} from './lib/pdfShare';
 import {DashboardView} from './views/DashboardView';
@@ -146,6 +162,20 @@ export default function App() {
   const [printOsKind, setPrintOsKind] = useState<OsDocumentKind>('os');
   const [printVenda, setPrintVenda] = useState<Venda | null>(null);
   const [printTransacao, setPrintTransacao] = useState<TransacaoFinanceira | null>(null);
+
+  // Terms of Use v1.0 & Appointment Sound Alerts
+  const [localTermsAccepted, setLocalTermsAccepted] = useState<boolean>(() => hasLocalTermsAccepted());
+  const [termsSubmitting, setTermsSubmitting] = useState(false);
+  const [termsError, setTermsError] = useState<string | null>(null);
+  const [termsSessionOverride, setTermsSessionOverride] = useState(false);
+
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => getSoundAlertEnabled());
+  const [visitAlertBanner, setVisitAlertBanner] = useState<{
+    kind: 'novo' | 'proximo';
+    visit: VisitaTecnica;
+    subtitle: string;
+  } | null>(null);
+  const alertedVisitKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (darkMode) {
@@ -258,23 +288,74 @@ export default function App() {
         ] = await Promise.all([
           supabase.from('configuracoes_oficina').select('*').eq('user_id', effectiveOwner).maybeSingle(),
           supabase.from('assinaturas_saas').select('*').eq('owner_user_id', effectiveOwner).maybeSingle(),
-          supabase.from('clientes').select('*').order('nome', {ascending: true}),
-          supabase.from('pecas_estoque').select('*').order('nome', {ascending: true}),
-          supabase.from('ordens_servico').select('*').order('numero_os', {ascending: false}),
-          supabase.from('cotacoes_precos').select('*').order('created_at', {ascending: false}),
-          supabase.from('pedidos_pecas').select('*').order('created_at', {ascending: false}),
-          supabase.from('vendas').select('*').order('data_venda', {ascending: false}),
-          supabase.from('servicos_catalogo').select('*').order('nome', {ascending: true}),
-          supabase.from('pedidos_catalogo').select('*').order('created_at', {ascending: false}),
-          supabase.from('funcionarios').select('*').order('nome', {ascending: true}),
-          supabase.from('config_agendamento').select('*').eq('id', 1).maybeSingle(),
+          supabase
+            .from('clientes')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('nome', {ascending: true}),
+          supabase
+            .from('pecas_estoque')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('nome', {ascending: true}),
+          supabase
+            .from('ordens_servico')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('numero_os', {ascending: false}),
+          supabase
+            .from('cotacoes_precos')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('created_at', {ascending: false}),
+          supabase
+            .from('pedidos_pecas')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('created_at', {ascending: false}),
+          supabase
+            .from('vendas')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('data_venda', {ascending: false}),
+          supabase
+            .from('servicos_catalogo')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('nome', {ascending: true}),
+          supabase
+            .from('pedidos_catalogo')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('created_at', {ascending: false}),
+          supabase
+            .from('funcionarios')
+            .select('*')
+            .eq('owner_id', effectiveOwner)
+            .order('nome', {ascending: true}),
+          supabase
+            .from('config_agendamento')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .limit(1)
+            .maybeSingle(),
           supabase
             .from('visitas_tecnicas')
             .select('*')
+            .eq('user_id', effectiveOwner)
             .order('data_visita', {ascending: true})
             .order('created_at', {ascending: false}),
-          supabase.from('status_os_config').select('*').order('ordem', {ascending: true}),
-          supabase.from('config_ia_empresas').select('*').eq('owner_id', effectiveOwner).limit(1).maybeSingle(),
+          supabase
+            .from('status_os_config')
+            .select('*')
+            .eq('user_id', effectiveOwner)
+            .order('ordem', {ascending: true}),
+          supabase
+            .from('config_ia_empresas')
+            .select('*')
+            .eq('owner_id', effectiveOwner)
+            .limit(1)
+            .maybeSingle(),
         ]);
 
         let finalSub = (subRes.data as AssinaturaSaas) || null;
@@ -287,9 +368,31 @@ export default function App() {
           finalSub = (fallbackSub as AssinaturaSaas) || null;
         }
 
+        // If user just signed up and confirmed email on first login, finish syncing pending Terms v1.0 acceptance
+        if (
+          finalSub &&
+          finalSub.termos_aceitos !== true &&
+          hasLocalTermsAccepted() &&
+          window.localStorage.getItem(TERMS_PENDING_SYNC_KEY)
+        ) {
+          const pendingTs = window.localStorage.getItem(TERMS_PENDING_SYNC_KEY) || undefined;
+          const syncRes = await syncTermsAcceptanceToSupabase(effectiveOwner, finalSub, pendingTs);
+          if (syncRes.synced) {
+            finalSub = {
+              ...finalSub,
+              termos_aceitos: true,
+              termos_aceitos_em: syncRes.acceptedAt,
+              termos_versao: TERMS_VERSION,
+            };
+          }
+        }
+
         let finalCliData = (cliRes.data as Cliente[]) || [];
         if (cliRes.error) {
-          const retryCli = await supabase.from('clientes').select('*');
+          const retryCli = await supabase
+            .from('clientes')
+            .select('*')
+            .eq('user_id', effectiveOwner);
           if (retryCli.error) {
             setClientesLoadError(extractErrorMessage(retryCli.error));
           } else {
@@ -338,6 +441,7 @@ export default function App() {
               const {data: seededData} = await supabase
                 .from('status_os_config')
                 .select('*')
+                .eq('user_id', effectiveOwner)
                 .order('ordem', {ascending: true});
               statusList = (seededData as StatusOsConfig[]) || [];
             }
@@ -355,7 +459,11 @@ export default function App() {
 
         if (effectiveAdmin) {
           const [finRes, metasRes] = await Promise.all([
-            supabase.from('transacoes_financeiras').select('*').order('data_vencimento', {ascending: false}),
+            supabase
+              .from('transacoes_financeiras')
+              .select('*')
+              .eq('user_id', effectiveOwner)
+              .order('data_vencimento', {ascending: false}),
             supabase.from('metas_oficina').select('*').eq('user_id', effectiveOwner).maybeSingle(),
           ]);
           setTransacoes((finRes.data as TransacaoFinanceira[]) || []);
@@ -383,9 +491,31 @@ export default function App() {
     }
   }, [session, loadWorkshopData]);
 
-  // Realtime sync across all main tables so changes from Android app or web reflect without F5
+  // Unlock Web Audio API on first user gesture so background Realtime alerts work smoothly
+  useEffect(() => {
+    const unlock = () => {
+      void unlockAlertAudio();
+    };
+    window.addEventListener('pointerdown', unlock, {once: true, passive: true});
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, []);
+
+  const handleToggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      setSoundAlertEnabled(next);
+      if (next) {
+        void unlockAlertAudio().then(() => playAppointmentAlertSound());
+      }
+      return next;
+    });
+  }, []);
+
+  // Multi-tenant Realtime sync + instant Web Audio chime on new visitas_tecnicas
   useEffect(() => {
     if (!session?.user || !isSupabaseConfigured) return;
+    const tenantId = ownerId || session.user.id;
+    if (!tenantId) return;
 
     let refreshTimer: number | null = null;
     const scheduleSilentRefresh = () => {
@@ -397,7 +527,7 @@ export default function App() {
       }, 250);
     };
 
-    const tables = [
+    const userIdTables = [
       'clientes',
       'ordens_servico',
       'pecas_estoque',
@@ -407,24 +537,68 @@ export default function App() {
       'servicos_catalogo',
       'pedidos_catalogo',
       'transacoes_financeiras',
-      'funcionarios',
       'configuracoes_oficina',
       'metas_oficina',
-      'assinaturas_saas',
       'config_agendamento',
-      'visitas_tecnicas',
       'status_os_config',
-      'config_ia_empresas',
     ];
 
-    let channel = supabase.channel(`rterp-sync-${session.user.id}`);
-    for (const table of tables) {
+    let channel = supabase.channel(`rterp-sync-${session.user.id}-${tenantId}`);
+    for (const table of userIdTables) {
       channel = channel.on(
         'postgres_changes',
-        {event: '*', schema: 'public', table},
+        {event: '*', schema: 'public', table, filter: `user_id=eq.${tenantId}`},
         scheduleSilentRefresh,
       );
     }
+
+    channel = channel
+      .on(
+        'postgres_changes',
+        {event: '*', schema: 'public', table: 'funcionarios', filter: `owner_id=eq.${tenantId}`},
+        scheduleSilentRefresh,
+      )
+      .on(
+        'postgres_changes',
+        {event: '*', schema: 'public', table: 'config_ia_empresas', filter: `owner_id=eq.${tenantId}`},
+        scheduleSilentRefresh,
+      )
+      .on(
+        'postgres_changes',
+        {event: '*', schema: 'public', table: 'assinaturas_saas', filter: `owner_user_id=eq.${tenantId}`},
+        scheduleSilentRefresh,
+      )
+      .on(
+        'postgres_changes',
+        {event: 'INSERT', schema: 'public', table: 'visitas_tecnicas', filter: `user_id=eq.${tenantId}`},
+        (payload) => {
+          const novo = payload.new as VisitaTecnica | undefined;
+          if (novo && novo.id && novo.user_id === tenantId) {
+            const key = `novo:${novo.id}`;
+            if (!alertedVisitKeysRef.current.has(key)) {
+              alertedVisitKeysRef.current.add(key);
+              void playAppointmentAlertSound();
+              setVisitAlertBanner({
+                kind: 'novo',
+                visit: novo,
+                subtitle: `Nova visita (${novo.origem}) · ${formatDate(novo.data_visita)} às ${novo.turno_horario}`,
+              });
+            }
+          }
+          scheduleSilentRefresh();
+        },
+      )
+      .on(
+        'postgres_changes',
+        {event: 'UPDATE', schema: 'public', table: 'visitas_tecnicas', filter: `user_id=eq.${tenantId}`},
+        scheduleSilentRefresh,
+      )
+      .on(
+        'postgres_changes',
+        {event: 'DELETE', schema: 'public', table: 'visitas_tecnicas', filter: `user_id=eq.${tenantId}`},
+        scheduleSilentRefresh,
+      );
+
     channel.subscribe();
 
     return () => {
@@ -433,19 +607,93 @@ export default function App() {
       }
       supabase.removeChannel(channel);
     };
-  }, [session, loadWorkshopData]);
+  }, [session, ownerId, loadWorkshopData]);
 
+  // Monitor approaching appointments (within 30 min of scheduled time today) and chime once
+  useEffect(() => {
+    if (!session?.user || visitas.length === 0) return;
+
+    const checkApproachingVisits = () => {
+      const todayStr = todayIsoDate();
+      const now = new Date();
+      const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+      for (const v of visitas) {
+        if (v.data_visita !== todayStr) continue;
+        if (v.status === 'Concluída' || v.status === 'Cancelada') continue;
+        const match = (v.turno_horario || '').match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+        if (!match) continue;
+        const visitMinutes = Number(match[1]) * 60 + Number(match[2]);
+        const diff = visitMinutes - nowMinutes;
+
+        if (diff >= -5 && diff <= 30) {
+          const key = `proximo:${v.id}:${v.data_visita}:${v.turno_horario}`;
+          if (!alertedVisitKeysRef.current.has(key)) {
+            alertedVisitKeysRef.current.add(key);
+            void playAppointmentAlertSound();
+            setVisitAlertBanner({
+              kind: 'proximo',
+              visit: v,
+              subtitle:
+                diff <= 0
+                  ? `Horário da visita técnica agora (${v.turno_horario})`
+                  : `Visita técnica em ${diff} min (${v.turno_horario})`,
+            });
+            break;
+          }
+        }
+      }
+    };
+
+    checkApproachingVisits();
+    const intervalId = window.setInterval(checkApproachingVisits, 60000);
+    return () => window.clearInterval(intervalId);
+  }, [session, visitas]);
+
+  // Strict SaaS Subscription validation directly from Supabase assinaturas_saas
   const {isBlocked, daysRemaining} = useMemo(() => {
     if (!assinatura) return {isBlocked: false, daysRemaining: null};
     const todayStr = todayIsoDate();
-    const expired = assinatura.data_vencimento < todayStr;
-    const blocked = (assinatura.status || '').toUpperCase() !== 'ATIVO' || expired;
+    const normalizedStatus = (assinatura.status || '').trim().toUpperCase();
+    const expired = Boolean(assinatura.data_vencimento && assinatura.data_vencimento < todayStr);
+    const blocked = normalizedStatus !== 'ATIVO' || expired;
     const msDiff =
       new Date(`${assinatura.data_vencimento}T12:00:00`).getTime() -
       new Date(`${todayStr}T12:00:00`).getTime();
     const days = Math.ceil(msDiff / (1000 * 60 * 60 * 24));
     return {isBlocked: blocked, daysRemaining: days};
   }, [assinatura]);
+
+  const requiresTermsAcceptance = useMemo(() => {
+    if (!session?.user || dataLoading || termsSessionOverride) return false;
+    if (!localTermsAccepted) return true;
+    if (assinatura && assinatura.termos_aceitos !== true) return true;
+    return false;
+  }, [session, dataLoading, termsSessionOverride, localTermsAccepted, assinatura]);
+
+  const handleAcceptTermsInSession = async () => {
+    if (!session?.user) return;
+    setTermsSubmitting(true);
+    setTermsError(null);
+    try {
+      const targetOwner = ownerId || session.user.id;
+      const result = await syncTermsAcceptanceToSupabase(targetOwner, assinatura);
+      setLocalTermsAccepted(true);
+      setTermsSessionOverride(true);
+      if (assinatura && result.synced) {
+        setAssinatura({
+          ...assinatura,
+          termos_aceitos: true,
+          termos_aceitos_em: result.acceptedAt,
+          termos_versao: TERMS_VERSION,
+        });
+      }
+    } catch (err) {
+      setTermsError(extractErrorMessage(err));
+    } finally {
+      setTermsSubmitting(false);
+    }
+  };
 
   // Direct Public Catalog Route (?catalogo=<owner_id>) — loads immediately without login/admin UI
   if (urlCatalogOwner) {
@@ -468,7 +716,26 @@ export default function App() {
   if (!session) {
     return (
       <>
-        <AuthScreen />
+        <AuthScreen
+          onSuccess={() => {
+            setLocalTermsAccepted(hasLocalTermsAccepted());
+          }}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
+
+  if (requiresTermsAcceptance) {
+    return (
+      <>
+        <TermsAcceptanceModal
+          userEmail={session.user.email}
+          submitting={termsSubmitting}
+          errorMessage={termsError}
+          actionLabel="Acessar Sistema"
+          onAccept={handleAcceptTermsInSession}
+        />
         <OfflineIndicator />
       </>
     );
@@ -681,6 +948,24 @@ export default function App() {
 
           <div className="flex items-center gap-2 shrink-0">
             <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-pressed={soundEnabled}
+              title={
+                soundEnabled
+                  ? 'Som de alertas de agendamento ativo (clique para silenciar)'
+                  : 'Som de alertas de agendamento silenciado (clique para ativar)'
+              }
+              aria-label={soundEnabled ? 'Silenciar alertas sonoros' : 'Ativar alertas sonoros'}
+              className={`p-2 rounded-xl border transition-all duration-200 shadow-xs cursor-pointer ${
+                soundEnabled
+                  ? 'border-blue-600 bg-blue-600 text-white hover:bg-blue-700'
+                  : 'border-blue-200 dark:border-blue-900/70 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-200 hover:bg-blue-50 dark:hover:bg-zinc-800'
+              }`}
+            >
+              {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
             {isAdmin && (
               <button
                 type="button"
@@ -795,7 +1080,10 @@ export default function App() {
 
               {section === 'agendamentos' && (
                 <AgendamentoVisitasView
+                  ownerId={ownerId || session.user.id}
                   isBlocked={isBlocked}
+                  soundEnabled={soundEnabled}
+                  onToggleSound={handleToggleSound}
                   clientes={clientes}
                   configAgendamento={configAgendamento}
                   visitas={visitas}
@@ -993,6 +1281,46 @@ export default function App() {
             setPrintOsKind('os');
           }}
         />
+      )}
+
+      {/* Global Floating Alert Toast for New or Upcoming Appointments */}
+      {visitAlertBanner && (
+        <div className="no-print fixed bottom-20 lg:bottom-6 right-4 z-50 max-w-sm rounded-2xl border-2 border-blue-600 bg-white dark:bg-zinc-950 p-4 shadow-xl space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400 font-semibold text-xs">
+              <BellRing className="w-4 h-4 shrink-0" />
+              <span>
+                {visitAlertBanner.kind === 'novo'
+                  ? 'Novo Agendamento Recebido'
+                  : 'Lembrete de Visita Próxima'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setVisitAlertBanner(null)}
+              className="p-1 rounded-md text-[#0F172A] dark:text-white hover:bg-blue-50 dark:hover:bg-zinc-800 cursor-pointer"
+              aria-label="Fechar notificação"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <p className="text-sm font-semibold text-[#0F172A] dark:text-white">
+            {visitAlertBanner.visit.cliente_nome}
+          </p>
+          <p className="text-xs text-zinc-700 dark:text-zinc-300">
+            {visitAlertBanner.visit.tipo_servico} · {visitAlertBanner.subtitle}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSection('agendamentos');
+              setVisitAlertBanner(null);
+            }}
+            className="w-full min-h-[40px] rounded-lg bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white cursor-pointer"
+          >
+            Abrir Agenda de Visitas
+          </button>
+        </div>
       )}
 
       <OfflineIndicator />

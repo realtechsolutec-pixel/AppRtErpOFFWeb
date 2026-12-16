@@ -205,7 +205,8 @@ export const ServicosPrecificacaoView: React.FC<Props> = ({
         const {error: upErr} = await supabase
           .from('servicos_catalogo')
           .update(payload)
-          .eq('id', editing.id);
+          .eq('id', editing.id)
+          .eq('user_id', ownerId);
         if (upErr) throw upErr;
       } else {
         const {error: inErr} = await supabase.from('servicos_catalogo').insert(payload);
@@ -223,7 +224,11 @@ export const ServicosPrecificacaoView: React.FC<Props> = ({
   const handleDeleteService = async (id: string) => {
     setCrudError(null);
     try {
-      const {error: delErr} = await supabase.from('servicos_catalogo').delete().eq('id', id);
+      const {error: delErr} = await supabase
+        .from('servicos_catalogo')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', ownerId);
       if (delErr) throw delErr;
       await onRefresh();
     } catch (err) {

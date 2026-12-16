@@ -172,7 +172,11 @@ export const CatalogoView: React.FC<Props> = ({
         descricao: descricao.trim(),
       };
       if (editing) {
-        const {error: upErr} = await supabase.from('servicos_catalogo').update(payload).eq('id', editing.id);
+        const {error: upErr} = await supabase
+          .from('servicos_catalogo')
+          .update(payload)
+          .eq('id', editing.id)
+          .eq('user_id', ownerId);
         if (upErr) throw upErr;
       } else {
         const {error: inErr} = await supabase.from('servicos_catalogo').insert(payload);
@@ -190,7 +194,11 @@ export const CatalogoView: React.FC<Props> = ({
   const handleDelete = async (id: string) => {
     setError(null);
     try {
-      const {error: delErr} = await supabase.from('servicos_catalogo').delete().eq('id', id);
+      const {error: delErr} = await supabase
+        .from('servicos_catalogo')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', ownerId);
       if (delErr) throw delErr;
       await onRefresh();
     } catch (err) {

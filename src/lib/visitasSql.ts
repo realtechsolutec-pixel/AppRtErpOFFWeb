@@ -1,44 +1,32 @@
 export const VISITAS_TECNICAS_SQL_SCRIPT = `-- ============================================================================
--- MÓDULO: AGENDAMENTO DE VISITA TÉCNICA (Realtech / TS Segurança Eletrônica)
--- Execute este script no SQL Editor do Supabase para criar as tabelas,
--- inserir o controle operacional (id = 1), ativar Realtime e configurar RLS.
+-- MÓDULO: AGENDAMENTO DE VISITA TÉCNICA MULTI-TENANT (Realtech / RTerp)
+-- Execute este script no SQL Editor do Supabase para criar/migrar as tabelas
+-- com isolamento estrito por empresa (user_id), ativar Realtime e RLS.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. Tabela de controle operacional em tempo real (registro único id = 1)
+-- 1. Tabela de controle operacional por empresa (isolada por user_id)
 CREATE TABLE IF NOT EXISTS public.config_agendamento (
-  id INTEGER PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   agendamento_ativo BOOLEAN NOT NULL DEFAULT true,
-  horario_manha TEXT NOT NULL DEFAULT '08:30 às 11:30',
+  horario_manha TEXT NOT NULL DEFAULT '13:30 às 17:30',
   horario_tarde TEXT NOT NULL DEFAULT '13:30 às 17:30',
   dias_disponiveis TEXT NOT NULL DEFAULT 'Segunda a Sexta',
   mensagem_status TEXT NOT NULL DEFAULT '',
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- Registro inicial obrigatório (id = 1)
-INSERT INTO public.config_agendamento (
-  id,
-  agendamento_ativo,
-  horario_manha,
-  horario_tarde,
-  dias_disponiveis,
-  mensagem_status
-)
-VALUES (
-  1,
-  true,
-  '08:30 às 11:30',
-  '13:30 às 17:30',
-  'Segunda a Sexta',
-  ''
-)
-ON CONFLICT (id) DO NOTHING;
+-- Caso a tabela já exista com modelo legado (id = 1), migra com segurança para multi-tenant:
+ALTER TABLE public.config_agendamento DROP CONSTRAINT IF EXISTS config_agendamento_id_check;
+ALTER TABLE public.config_agendamento ADD COLUMN IF NOT EXISTS user_id UUID NULL REFERENCES auth.users(id) ON DELETE CASCADE;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_config_agendamento_user_id ON public.config_agendamento(user_id) WHERE user_id IS NOT NULL;
 
--- 2. Tabela de agendamentos de visitas técnicas
+-- 2. Tabela de agendamentos de visitas técnicas (isolada por user_id)
 CREATE TABLE IF NOT EXISTS public.visitas_tecnicas (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   cliente_id UUID NULL REFERENCES public.clientes(id) ON DELETE SET NULL,
   cliente_nome TEXT NOT NULL,
   cliente_telefone TEXT NOT NULL,
@@ -65,6 +53,9 @@ CREATE TABLE IF NOT EXISTS public.visitas_tecnicas (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE public.visitas_tecnicas ADD COLUMN IF NOT EXISTS user_id UUID NULL REFERENCES auth.users(id) ON DELETE CASCADE;
+
+CREATE INDEX IF NOT EXISTS idx_visitas_tecnicas_user ON public.visitas_tecnicas(user_id);
 CREATE INDEX IF NOT EXISTS idx_visitas_tecnicas_data ON public.visitas_tecnicas(data_visita ASC);
 CREATE INDEX IF NOT EXISTS idx_visitas_tecnicas_status ON public.visitas_tecnicas(status);
 CREATE INDEX IF NOT EXISTS idx_visitas_tecnicas_cliente ON public.visitas_tecnicas(cliente_id);
@@ -83,42 +74,40 @@ CREATE TRIGGER trg_config_agendamento_updated_at
   BEFORE UPDATE ON public.config_agendamento
   FOR EACH ROW EXECUTE FUNCTION public.update_config_agendamento_updated_at();
 
--- 3. Ativar Row Level Security (RLS) e Políticas
+-- 3. Ativar Row Level Security (RLS) com isolamento Multi-Tenant por empresa
 ALTER TABLE public.config_agendamento ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.visitas_tecnicas ENABLE ROW LEVEL SECURITY;
 
--- Usuários autenticados do ERP (Admin e Técnicos) possuem acesso operacional completo
 DROP POLICY IF EXISTS "config_agendamento_auth_all" ON public.config_agendamento;
-CREATE POLICY "config_agendamento_auth_all"
+DROP POLICY IF EXISTS "config_agendamento_anon_select" ON public.config_agendamento;
+DROP POLICY IF EXISTS "config_agendamento_tenant_all" ON public.config_agendamento;
+CREATE POLICY "config_agendamento_tenant_all"
   ON public.config_agendamento
   FOR ALL
   TO authenticated
-  USING (true)
-  WITH CHECK (true);
-
--- Leitura pública controlada para integrações externas (n8n / WhatsApp IA via chave anon)
-DROP POLICY IF EXISTS "config_agendamento_anon_select" ON public.config_agendamento;
-CREATE POLICY "config_agendamento_anon_select"
-  ON public.config_agendamento
-  FOR SELECT
-  TO anon
-  USING (true);
+  USING (user_id = (SELECT public.get_workshop_owner_id()))
+  WITH CHECK (user_id = (SELECT public.get_workshop_owner_id()));
 
 DROP POLICY IF EXISTS "visitas_tecnicas_auth_all" ON public.visitas_tecnicas;
-CREATE POLICY "visitas_tecnicas_auth_all"
+DROP POLICY IF EXISTS "visitas_tecnicas_whatsapp_ia_insert" ON public.visitas_tecnicas;
+DROP POLICY IF EXISTS "visitas_tecnicas_tenant_all" ON public.visitas_tecnicas;
+CREATE POLICY "visitas_tecnicas_tenant_all"
   ON public.visitas_tecnicas
   FOR ALL
   TO authenticated
-  USING (true)
-  WITH CHECK (true);
+  USING (user_id = (SELECT public.get_workshop_owner_id()))
+  WITH CHECK (user_id = (SELECT public.get_workshop_owner_id()));
 
--- Permite que o agente WhatsApp IA (n8n via anon) crie novas solicitações pendentes
-DROP POLICY IF EXISTS "visitas_tecnicas_whatsapp_ia_insert" ON public.visitas_tecnicas;
+-- Permite inserção via agente WhatsApp IA somente vinculada a um user_id existente
 CREATE POLICY "visitas_tecnicas_whatsapp_ia_insert"
   ON public.visitas_tecnicas
   FOR INSERT
   TO anon
-  WITH CHECK (origem = 'WhatsApp IA' AND status = 'Aguardando Confirmação');
+  WITH CHECK (
+    user_id IS NOT NULL
+    AND origem = 'WhatsApp IA'
+    AND status = 'Aguardando Confirmação'
+  );
 
 -- 4. Ativar Supabase Realtime nas duas tabelas
 DO $$
@@ -134,4 +123,10 @@ BEGIN
 EXCEPTION WHEN duplicate_object THEN
   NULL;
 END $$;
+
+-- 5. Colunas de Termos de Uso na tabela assinaturas_saas
+ALTER TABLE public.assinaturas_saas
+  ADD COLUMN IF NOT EXISTS termos_aceitos BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS termos_aceitos_em TIMESTAMPTZ NULL,
+  ADD COLUMN IF NOT EXISTS termos_versao TEXT NOT NULL DEFAULT '1.0';
 `;

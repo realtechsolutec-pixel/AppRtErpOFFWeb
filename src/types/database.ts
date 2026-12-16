@@ -303,6 +303,9 @@ export interface AssinaturaSaas {
   data_vencimento: string;
   valor_mensalidade: number;
   link_pagamento: string | null;
+  termos_aceitos?: boolean | null;
+  termos_aceitos_em?: string | null;
+  termos_versao?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -344,7 +347,8 @@ export type VisitaTecnicaStatus =
   | 'Cancelada';
 
 export interface ConfigAgendamento {
-  id: number;
+  id: string | number;
+  user_id?: string;
   agendamento_ativo: boolean;
   horario_manha: string;
   horario_tarde: string;
@@ -355,6 +359,7 @@ export interface ConfigAgendamento {
 
 export interface VisitaTecnica {
   id: string;
+  user_id?: string;
   cliente_id: string | null;
   cliente_nome: string;
   cliente_telefone: string;

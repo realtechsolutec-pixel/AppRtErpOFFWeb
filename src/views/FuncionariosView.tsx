@@ -89,7 +89,11 @@ export const FuncionariosView: React.FC<Props> = ({
         ativo,
       };
       if (editing) {
-        const {error: upErr} = await supabase.from('funcionarios').update(payload).eq('id', editing.id);
+        const {error: upErr} = await supabase
+          .from('funcionarios')
+          .update(payload)
+          .eq('id', editing.id)
+          .eq('owner_id', ownerId);
         if (upErr) throw upErr;
       } else {
         const {error: inErr} = await supabase.from('funcionarios').insert(payload);
@@ -107,7 +111,11 @@ export const FuncionariosView: React.FC<Props> = ({
   const handleDelete = async (id: string) => {
     setError(null);
     try {
-      const {error: delErr} = await supabase.from('funcionarios').delete().eq('id', id);
+      const {error: delErr} = await supabase
+        .from('funcionarios')
+        .delete()
+        .eq('id', id)
+        .eq('owner_id', ownerId);
       if (delErr) throw delErr;
       await onRefresh();
     } catch (err) {

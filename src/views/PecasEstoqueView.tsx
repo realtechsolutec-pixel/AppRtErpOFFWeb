@@ -335,7 +335,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
         descricao_detalhada: applyMeterMarker(descricaoDet.trim(), unidadeVenda === 'M'),
       };
       if (editingPeca) {
-        const {error: upErr} = await supabase.from('pecas_estoque').update(payload).eq('id', editingPeca.id);
+        const {error: upErr} = await supabase
+          .from('pecas_estoque')
+          .update(payload)
+          .eq('id', editingPeca.id)
+          .eq('user_id', ownerId);
         if (upErr) throw upErr;
       } else {
         const {error: inErr} = await supabase.from('pecas_estoque').insert(payload);
@@ -367,7 +371,8 @@ export const PecasEstoqueView: React.FC<Props> = ({
       const {error: upErr} = await supabase
         .from('pecas_estoque')
         .update({quantidade: nextQty})
-        .eq('id', p.id);
+        .eq('id', p.id)
+        .eq('user_id', ownerId);
       if (upErr) throw upErr;
       await onRefresh();
     } catch (err) {
@@ -378,7 +383,11 @@ export const PecasEstoqueView: React.FC<Props> = ({
   const handleDeletePeca = async (id: string) => {
     setError(null);
     try {
-      const {error: delErr} = await supabase.from('pecas_estoque').delete().eq('id', id);
+      const {error: delErr} = await supabase
+        .from('pecas_estoque')
+        .delete()
+        .eq('id', id)
+        .eq('user_id', ownerId);
       if (delErr) throw delErr;
       await onRefresh();
     } catch (err) {

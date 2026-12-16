@@ -37,7 +37,7 @@ import {
 import {supabase} from '../lib/supabase';
 
 const CLIENTES_SQL_FIX = `ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS tipo TEXT NOT NULL DEFAULT 'PF';
-ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS documento TEXT DEFAULT NULL;
+ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS documento TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS telefone TEXT NOT NULL DEFAULT '';
 ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS email TEXT DEFAULT NULL;
 ALTER TABLE public.clientes ADD COLUMN IF NOT EXISTS endereco TEXT DEFAULT NULL;
@@ -294,7 +294,7 @@ export const ClientesView: React.FC<Props> = ({
         user_id: effectiveOwnerId,
         nome: nomeTrimmed,
         tipo: tipo === 'PJ' ? ('PJ' as const) : ('PF' as const),
-        documento: documento.trim() || null,
+        documento: documento.trim() || '',
         telefone: telefoneTrimmed,
         email: email.trim() || null,
         endereco: endereco.trim() || null,
@@ -305,7 +305,8 @@ export const ClientesView: React.FC<Props> = ({
         const {error: upErr} = await supabase
           .from('clientes')
           .update(payload)
-          .eq('id', editing.id);
+          .eq('id', editing.id)
+          .eq('user_id', effectiveOwnerId);
         if (upErr) {
           if (
             ['42501', 'PGRST204', '42703', '23502', '23514'].includes(upErr.code || '') &&
@@ -341,7 +342,11 @@ export const ClientesView: React.FC<Props> = ({
   const handleDelete = async (c: Cliente) => {
     setError(null);
     try {
-      const {error: delErr} = await supabase.from('clientes').delete().eq('id', c.id);
+      let query = supabase.from('clientes').delete().eq('id', c.id);
+      if (ownerId) {
+        query = query.eq('user_id', ownerId);
+      }
+      const {error: delErr} = await query;
       if (delErr) throw delErr;
       if (historyClient?.id === c.id) setHistoryClient(null);
       await onRefresh();

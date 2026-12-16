@@ -1,9 +1,28 @@
-import React, {useState} from 'react';
-import {AlertCircle, ArrowRight, Eye, EyeOff, KeyRound, ShieldCheck, UserCheck, Wrench} from 'lucide-react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  FileText,
+  KeyRound,
+  Maximize2,
+  ShieldCheck,
+  UserCheck,
+  Wrench,
+} from 'lucide-react';
 import {isSupabaseConfigured, supabase} from '../lib/supabase';
 import {extractErrorMessage} from '../lib/formatters';
+import {
+  markLocalTermsAccepted,
+  syncTermsAcceptanceToSupabase,
+  TERMS_CLAUSES,
+  TERMS_VERSION,
+} from '../lib/termsOfUse';
 import type {UserRole} from '../types/database';
 import {PWAInstallButton} from './PWAControls';
+import {TermsAcceptanceModal} from './TermsAcceptanceModal';
 
 interface Props {
   onSuccess?: () => void;
@@ -20,6 +39,28 @@ export const AuthScreen: React.FC<Props> = ({onSuccess}) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
+
+  // Terms of Use v1.0 gating for account creation
+  const termsScrollRef = useRef<HTMLDivElement>(null);
+  const [termsScrolledToEnd, setTermsScrolledToEnd] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [fullTermsModalOpen, setFullTermsModalOpen] = useState(false);
+
+  const checkTermsScroll = useCallback(() => {
+    const el = termsScrollRef.current;
+    if (!el) return;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 14) {
+      setTermsScrolledToEnd(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (mode === 'signup') {
+      const raf = window.requestAnimationFrame(checkTermsScroll);
+      return () => window.cancelAnimationFrame(raf);
+    }
+    return undefined;
+  }, [mode, checkTermsScroll]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,6 +91,12 @@ export const AuthScreen: React.FC<Props> = ({onSuccess}) => {
           throw new Error('Informe seu nome completo para o cadastro.');
         }
 
+        if (!termsAccepted) {
+          throw new Error(
+            'Leia os Termos de Uso e Política de Privacidade até o fim e marque a caixa de aceite para criar sua conta.',
+          );
+        }
+
         const cleanOwnerId = ownerId.trim();
         if (
           role === 'FUNCIONARIO' &&
@@ -59,10 +106,13 @@ export const AuthScreen: React.FC<Props> = ({onSuccess}) => {
           throw new Error('O ID da Oficina (owner_id) informado não é um UUID válido.');
         }
 
+        const acceptedAtIso = new Date().toISOString();
         const userMetadata: Record<string, string> = {
           role,
           nome: nome.trim(),
           full_name: nome.trim(),
+          termos_versao: TERMS_VERSION,
+          termos_aceitos_em: acceptedAtIso,
         };
         if (role === 'FUNCIONARIO' && cleanOwnerId) {
           userMetadata.owner_id = cleanOwnerId;
@@ -76,6 +126,13 @@ export const AuthScreen: React.FC<Props> = ({onSuccess}) => {
           },
         });
         if (signUpError) throw signUpError;
+
+        markLocalTermsAccepted(acceptedAtIso);
+        const targetOwnerId =
+          role === 'FUNCIONARIO' && cleanOwnerId ? cleanOwnerId : data.user?.id || '';
+        if (data.session && targetOwnerId) {
+          await syncTermsAcceptanceToSupabase(targetOwnerId, null, acceptedAtIso);
+        }
 
         if (data.session) {
           onSuccess?.();
@@ -318,10 +375,76 @@ export const AuthScreen: React.FC<Props> = ({onSuccess}) => {
               </div>
             </div>
 
+            {mode === 'signup' && (
+              <div className="rounded-xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/40 dark:bg-zinc-900/70 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A] dark:text-white">
+                    <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Termos de Uso e Política de Privacidade (v{TERMS_VERSION})</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setFullTermsModalOpen(true)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 dark:text-blue-400 hover:underline cursor-pointer shrink-0"
+                  >
+                    <Maximize2 className="w-3 h-3" />
+                    <span>Ampliar</span>
+                  </button>
+                </div>
+
+                <div
+                  ref={termsScrollRef}
+                  onScroll={checkTermsScroll}
+                  className="h-40 overflow-y-auto rounded-lg border border-blue-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 p-3 space-y-2.5 text-[11px] text-zinc-700 dark:text-zinc-300 leading-relaxed"
+                >
+                  {TERMS_CLAUSES.map((clause) => (
+                    <div key={clause.number} className="space-y-1">
+                      <p className="font-bold text-[#0F172A] dark:text-white">
+                        {clause.number}. {clause.title}
+                      </p>
+                      {clause.paragraphs.map((p, idx) => (
+                        <p key={idx}>{p}</p>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+
+                <p className="text-[11px] font-medium text-blue-700 dark:text-blue-300 flex items-center gap-1">
+                  {termsScrolledToEnd ? (
+                    <>
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>Leitura concluída — marque a caixa abaixo para liberar o cadastro.</span>
+                    </>
+                  ) : (
+                    <span>Role o texto acima até o fim para habilitar o aceite obrigatório.</span>
+                  )}
+                </p>
+
+                <label
+                  className={`flex items-start gap-2 rounded-lg border p-2.5 transition-colors ${
+                    termsScrolledToEnd
+                      ? 'border-blue-300 dark:border-blue-800 bg-white dark:bg-zinc-950 cursor-pointer'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-zinc-100/80 dark:bg-zinc-900 opacity-75 cursor-not-allowed'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!termsScrolledToEnd}
+                    checked={termsAccepted}
+                    onChange={(e) => setTermsAccepted(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-blue-400 text-blue-600 focus:ring-blue-600 cursor-pointer disabled:cursor-not-allowed"
+                  />
+                  <span className="text-xs font-semibold text-[#0F172A] dark:text-white select-none">
+                    Li e concordo com os Termos de Uso e Política de Privacidade
+                  </span>
+                </label>
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={loading}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 px-4 py-3 text-sm font-semibold text-white transition-colors cursor-pointer shadow-sm"
+              disabled={loading || (mode === 'signup' && !termsAccepted)}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-zinc-300 disabled:text-zinc-600 disabled:cursor-not-allowed px-4 py-3 text-sm font-semibold text-white transition-colors cursor-pointer shadow-sm"
             >
               <span>{loading ? 'Processando...' : mode === 'login' ? 'Acessar Sistema' : 'Criar Conta'}</span>
               <ArrowRight className="w-4 h-4" />
@@ -329,6 +452,17 @@ export const AuthScreen: React.FC<Props> = ({onSuccess}) => {
           </form>
         </div>
       </main>
+
+      {fullTermsModalOpen && (
+        <TermsAcceptanceModal
+          actionLabel="Confirmar Leitura e Aceite"
+          onAccept={() => {
+            setTermsScrolledToEnd(true);
+            setTermsAccepted(true);
+            setFullTermsModalOpen(false);
+          }}
+        />
+      )}
 
       <footer className="max-w-6xl w-full mx-auto text-center text-xs text-zinc-600 dark:text-zinc-400 py-2">
         RTerp · Sistema de Gestão para Assistência Técnica e Oficina ·{' '}

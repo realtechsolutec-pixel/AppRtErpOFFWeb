@@ -584,7 +584,8 @@ export const OrdensServicoView: React.FC<Props> = ({
               endereco: cleanAddr || existingCli.endereco || null,
               telefone: cleanTel || existingCli.telefone || '',
             })
-            .eq('id', effectiveClienteId);
+            .eq('id', effectiveClienteId)
+            .eq('user_id', ownerId);
         }
       } else if (!editing && cadastrarNovoCliente && clienteNome.trim()) {
         const {data: newCli, error: cliErr} = await supabase
@@ -593,7 +594,7 @@ export const OrdensServicoView: React.FC<Props> = ({
             user_id: ownerId,
             nome: cleanNome,
             tipo: 'PF',
-            documento: null,
+            documento: '',
             telefone: cleanTel,
             email: null,
             endereco: cleanAddr || null,
@@ -654,7 +655,8 @@ export const OrdensServicoView: React.FC<Props> = ({
         const {error: upErr} = await supabase
           .from('ordens_servico')
           .update(basePayload)
-          .eq('id', editing.id);
+          .eq('id', editing.id)
+          .eq('user_id', ownerId);
         if (upErr) throw upErr;
       } else {
         const {data: inserted, error: inErr} = await supabase
@@ -762,7 +764,8 @@ export const OrdensServicoView: React.FC<Props> = ({
           status: nextStatus,
           data_saida: isFinancialTarget ? os.data_saida || new Date().toISOString() : os.data_saida,
         })
-        .eq('id', os.id);
+        .eq('id', os.id)
+        .eq('user_id', ownerId);
       if (upErr) throw upErr;
 
       if (isAdmin && isFinancialTarget && Number(os.valor_total || 0) > 0) {
@@ -821,7 +824,11 @@ export const OrdensServicoView: React.FC<Props> = ({
   const handleDelete = async (os: OrdemServico) => {
     setError(null);
     try {
-      const {error: delErr} = await supabase.from('ordens_servico').delete().eq('id', os.id);
+      const {error: delErr} = await supabase
+        .from('ordens_servico')
+        .delete()
+        .eq('id', os.id)
+        .eq('user_id', ownerId);
       if (delErr) throw delErr;
       await onRefresh();
     } catch (err) {
