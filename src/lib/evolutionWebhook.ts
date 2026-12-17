@@ -43,7 +43,7 @@ export interface EvolutionWebhookResponse {
 }
 
 const DEFAULT_N8N_EVOLUTION_WEBHOOK =
-  'https://rescuedshark-n8n.cloudfy.live/webhook/saas-webhook';
+  'https://rescuedshark-n8n.cloudfy.live/webhook/evolution-manager';
 
 export function getN8nEvolutionWebhookUrl(): string {
   const configured = (import.meta.env.VITE_N8N_EVOLUTION_WEBH as string | undefined)?.trim();
