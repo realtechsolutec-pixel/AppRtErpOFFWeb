@@ -399,6 +399,7 @@ export interface ConfigIaEmpresa {
   ia_ativa: boolean;
   aviso_temporario: string;
   nome_empresa: string;
+  nome_responsavel?: string | null;
   whatsapp_responsavel: string;
   grupo_transbordo: string;
   prompt_personalizado: string;

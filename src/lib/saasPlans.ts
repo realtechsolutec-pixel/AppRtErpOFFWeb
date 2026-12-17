@@ -63,6 +63,7 @@ export function createDefaultConfigIaEmpresa(
     ia_ativa: Boolean(partial?.ia_ativa ?? false),
     aviso_temporario: partial?.aviso_temporario || '',
     nome_empresa: partial?.nome_empresa || '',
+    nome_responsavel: partial?.nome_responsavel || '',
     whatsapp_responsavel: partial?.whatsapp_responsavel || '',
     grupo_transbordo: partial?.grupo_transbordo || '',
     prompt_personalizado: partial?.prompt_personalizado || '',

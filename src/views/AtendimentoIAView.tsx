@@ -91,6 +91,9 @@ export const AtendimentoIAView: React.FC<Props> = ({
   const [nomeEmpresa, setNomeEmpresa] = useState(
     configIa?.nome_empresa || config?.nome_loja || 'Loja',
   );
+  const [nomeResponsavel, setNomeResponsavel] = useState(
+    configIa?.nome_responsavel || '',
+  );
   const [whatsappResponsavel, setWhatsappResponsavel] = useState(
     configIa?.whatsapp_responsavel || config?.telefone || '',
   );
@@ -154,6 +157,9 @@ export const AtendimentoIAView: React.FC<Props> = ({
       setPlanoIa(configIa.plano || 'basico');
       setAvisoTemporario(configIa.aviso_temporario || '');
       if (configIa.nome_empresa) setNomeEmpresa(configIa.nome_empresa);
+      if (configIa.nome_responsavel !== undefined && configIa.nome_responsavel !== null) {
+        setNomeResponsavel(configIa.nome_responsavel);
+      }
       if (configIa.whatsapp_responsavel !== undefined && configIa.whatsapp_responsavel !== null) {
         setWhatsappResponsavel(configIa.whatsapp_responsavel);
       }
@@ -190,6 +196,7 @@ export const AtendimentoIAView: React.FC<Props> = ({
         ia_ativa: overrides?.ia_ativa ?? iaAtiva,
         aviso_temporario: (resolvedAviso || '').trim(),
         nome_empresa: (overrides?.nome_empresa ?? nomeEmpresa).trim() || 'Loja',
+        nome_responsavel: (overrides?.nome_responsavel ?? nomeResponsavel).trim() || null,
         whatsapp_responsavel: (overrides?.whatsapp_responsavel ?? whatsappResponsavel).replace(
           /\D/g,
           '',
@@ -249,6 +256,7 @@ export const AtendimentoIAView: React.FC<Props> = ({
       planoIa,
       avisoTemporario,
       nomeEmpresa,
+      nomeResponsavel,
       whatsappResponsavel,
       grupoTransbordo,
       iaAtiva,
@@ -1225,6 +1233,23 @@ export const AtendimentoIAView: React.FC<Props> = ({
               className="w-full min-h-[44px] font-mono rounded-xl border border-blue-200 bg-blue-50/50 px-3.5 py-2 text-sm text-[#0F172A]"
             />
           </div>
+        </div>
+
+        <div>
+          <label
+            htmlFor="config-ia-nome-responsavel"
+            className="block text-xs font-semibold text-[#0F172A] mb-1"
+          >
+            Nome do Responsável / Proprietário
+          </label>
+          <input
+            id="config-ia-nome-responsavel"
+            type="text"
+            value={nomeResponsavel}
+            onChange={(e) => setNomeResponsavel(e.target.value)}
+            placeholder="Ex: João Silva"
+            className="w-full min-h-[44px] rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600"
+          />
         </div>
 
         <div>
