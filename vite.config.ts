@@ -70,7 +70,7 @@ export default defineConfig(() => {
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
-                  statuses: new Array(0, 200),
+                  statuses: [0, 200],
                 },
               },
             },
@@ -84,7 +84,7 @@ export default defineConfig(() => {
                   maxAgeSeconds: 60 * 60 * 24 * 365,
                 },
                 cacheableResponse: {
-                  statuses: new Array(0, 200),
+                  statuses: [0, 200],
                 },
               },
             },
@@ -95,6 +95,9 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',

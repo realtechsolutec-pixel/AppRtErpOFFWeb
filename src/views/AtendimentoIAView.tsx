@@ -33,6 +33,16 @@ import {
   openExternalCheckoutLink,
   verifyMercadoPagoPayment,
 } from '../lib/saasPlans';
+import {
+  callEvolutionWebhook,
+  extractWebhookConnectionState,
+  extractWebhookCreatedGroupId,
+  extractWebhookGroups,
+  extractWebhookPairingCode,
+  extractWebhookQrCode,
+  isWebhookConnected,
+  type EvolutionGroupItem,
+} from '../lib/evolutionWebhook';
 import {supabase} from '../lib/supabase';
 
 interface Props {
@@ -44,80 +54,6 @@ interface Props {
   configIa: ConfigIaEmpresa | null;
   configIaLoadError?: string | null;
   onRefresh: () => Promise<void>;
-}
-
-function extractQrBase64(payload: Record<string, unknown> | null | undefined): string | null {
-  if (!payload) return null;
-  const qrcodeObj =
-    payload.qrcode && typeof payload.qrcode === 'object'
-      ? (payload.qrcode as Record<string, unknown>)
-      : null;
-
-  const candidates = [
-    qrcodeObj?.base64,
-    payload.base64,
-    typeof payload.qrcode === 'string' ? payload.qrcode : null,
-    payload.qr,
-  ];
-
-  for (const cand of candidates) {
-    if (typeof cand === 'string' && cand.trim().length > 20) {
-      const trimmed = cand.trim();
-      return trimmed.startsWith('data:image')
-        ? trimmed
-        : `data:image/png;base64,${trimmed}`;
-    }
-  }
-  return null;
-}
-
-function extractPairingCode(payload: Record<string, unknown> | null | undefined): string | null {
-  if (!payload) return null;
-  const qrcodeObj =
-    payload.qrcode && typeof payload.qrcode === 'object'
-      ? (payload.qrcode as Record<string, unknown>)
-      : null;
-  const code = qrcodeObj?.pairingCode ?? payload.pairingCode;
-  return typeof code === 'string' && code.trim() ? code.trim() : null;
-}
-
-function extractConnectionState(payload: Record<string, unknown> | null | undefined): string {
-  if (!payload) return 'close';
-  const inst =
-    payload.instance && typeof payload.instance === 'object'
-      ? (payload.instance as Record<string, unknown>)
-      : null;
-  const state = inst?.state ?? payload.state ?? payload.status;
-  return typeof state === 'string' ? state.toLowerCase().trim() : 'close';
-}
-
-function extractGroupJid(payload: Record<string, unknown> | null | undefined): string | null {
-  if (!payload) return null;
-  const groupObj =
-    payload.group && typeof payload.group === 'object'
-      ? (payload.group as Record<string, unknown>)
-      : null;
-  const dataObj =
-    payload.data && typeof payload.data === 'object'
-      ? (payload.data as Record<string, unknown>)
-      : null;
-
-  const candidates = [
-    payload.id,
-    payload.groupJid,
-    payload.jid,
-    groupObj?.id,
-    groupObj?.jid,
-    dataObj?.id,
-    dataObj?.jid,
-  ];
-
-  for (const cand of candidates) {
-    if (typeof cand === 'string' && cand.includes('@g.us')) {
-      return cand.trim();
-    }
-  }
-  return null;
 }
 
 export const AtendimentoIAView: React.FC<Props> = ({
@@ -197,6 +133,11 @@ export const AtendimentoIAView: React.FC<Props> = ({
   const [saving, setSaving] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [loadingGroups, setLoadingGroups] = useState(false);
+  const [availableGroups, setAvailableGroups] = useState<EvolutionGroupItem[]>([]);
+  const [newGroupName, setNewGroupName] = useState(
+    `Avisos e Chamados - ${configIa?.nome_empresa || config?.nome_loja || 'Loja'}`,
+  );
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sqlModalOpen, setSqlModalOpen] = useState(false);
@@ -204,6 +145,8 @@ export const AtendimentoIAView: React.FC<Props> = ({
 
   const pollingRef = useRef<number | null>(null);
   const handlingOpenRef = useRef(false);
+
+  const effectiveOwnerId = ownerId || userId;
 
   useEffect(() => {
     setInstancia(defaultInstancia);
@@ -226,20 +169,11 @@ export const AtendimentoIAView: React.FC<Props> = ({
       if (typeof configIa.notificar_transbordo === 'boolean') {
         setNotificarTransbordo(configIa.notificar_transbordo);
       }
-      if (configIa.whatsapp_conectado) {
-        setConnectionState('open');
+      if (typeof configIa.whatsapp_conectado === 'boolean') {
+        setConnectionState(configIa.whatsapp_conectado ? 'open' : 'close');
       }
     }
   }, [configIa, defaultInstancia]);
-
-  const getAuthHeaders = useCallback(async (): Promise<Record<string, string>> => {
-    const {data} = await supabase.auth.getSession();
-    const token = data.session?.access_token;
-    return {
-      'Content-Type': 'application/json',
-      ...(token ? {Authorization: `Bearer ${token}`} : {}),
-    };
-  }, []);
 
   const upsertConfigIa = useCallback(
     async (overrides?: Partial<ConfigIaEmpresa>) => {
@@ -326,33 +260,88 @@ export const AtendimentoIAView: React.FC<Props> = ({
     ],
   );
 
+  const handleListGroups = useCallback(
+    async (silent = false) => {
+      if (!instancia || !effectiveOwnerId) return;
+      setLoadingGroups(true);
+      if (!silent) {
+        setError(null);
+        setFeedback('Buscando grupos do WhatsApp...');
+      }
+      try {
+        const res = await callEvolutionWebhook({
+          acao: 'listar_grupos',
+          instancia,
+          owner_id: effectiveOwnerId,
+        });
+        const groups = extractWebhookGroups(res);
+        setAvailableGroups(groups);
+        if (!silent) {
+          setFeedback(
+            groups.length > 0
+              ? `${groups.length} grupo(s) carregado(s) do WhatsApp. Selecione abaixo.`
+              : 'Nenhum grupo encontrado nesta instância ainda. Crie um novo grupo abaixo.',
+          );
+        }
+      } catch (err) {
+        if (!silent) {
+          setFeedback(null);
+          setError(extractErrorMessage(err));
+        }
+      } finally {
+        setLoadingGroups(false);
+      }
+    },
+    [instancia, effectiveOwnerId],
+  );
+
   const checkLiveConnectionState = useCallback(
     async (silent = false) => {
-      if (!instancia) return;
-      if (!silent) setCheckingState(true);
+      if (!instancia || !effectiveOwnerId) return;
+      if (!silent) {
+        setCheckingState(true);
+        setError(null);
+        setFeedback('Verificando status da conexão...');
+      }
       try {
-        const headers = await getAuthHeaders();
-        const resp = await fetch(
-          `/api/evolution/instance/connectionState/${encodeURIComponent(instancia)}`,
-          {headers},
-        );
-        if (!resp.ok) return;
-        const json = (await resp.json()) as Record<string, unknown>;
-        const st = extractConnectionState(json);
-        if (st === 'open') {
-          setConnectionState('open');
-        } else if (st === 'connecting') {
-          setConnectionState('connecting');
-        } else {
-          setConnectionState('close');
+        const res = await callEvolutionWebhook({
+          acao: 'status',
+          instancia,
+          owner_id: effectiveOwnerId,
+        });
+        const connected = isWebhookConnected(res);
+        const st = extractWebhookConnectionState(res);
+        setConnectionState(st);
+
+        const prevConnected = Boolean(configIa?.whatsapp_conectado);
+        if (!silent || connected !== prevConnected) {
+          await upsertConfigIa({whatsapp_conectado: connected}).catch(() => undefined);
+          await onRefresh().catch(() => undefined);
         }
-      } catch {
-        // Ignore network check error during silent mount check
+
+        if (connected) {
+          void handleListGroups(true);
+        }
+
+        if (!silent) {
+          setFeedback(
+            connected
+              ? 'WhatsApp conectado e sincronizado!'
+              : st === 'connecting'
+                ? 'WhatsApp em processo de conexão. Aguarde ou leia o QR Code.'
+                : 'WhatsApp desconectado. Clique em "Gerar QR Code / Conectar WhatsApp".',
+          );
+        }
+      } catch (err) {
+        if (!silent) {
+          setFeedback(null);
+          setError(extractErrorMessage(err));
+        }
       } finally {
         if (!silent) setCheckingState(false);
       }
     },
-    [instancia, getAuthHeaders],
+    [instancia, effectiveOwnerId, configIa?.whatsapp_conectado, upsertConfigIa, onRefresh, handleListGroups],
   );
 
   useEffect(() => {
@@ -374,49 +363,40 @@ export const AtendimentoIAView: React.FC<Props> = ({
     };
   }, [stopPolling]);
 
-  const createNotificationGroupIfNeeded = useCallback(
-    async (currentGrupo: string, currentPhone: string): Promise<string> => {
-      const hasGroup = currentGrupo.trim().includes('@g.us');
-      const numeroResponsavelLimpo = currentPhone.replace(/\D/g, '');
-      if (hasGroup || !numeroResponsavelLimpo) {
-        return currentGrupo;
+  const createGroupViaWebhook = useCallback(
+    async (groupSubject: string, participantPhone: string): Promise<string> => {
+      const cleanName = groupSubject.trim() || `Avisos e Chamados - ${nomeEmpresa.trim() || 'Loja'}`;
+      const cleanPhone = participantPhone.replace(/\D/g, '');
+      if (!cleanPhone) {
+        throw new Error(
+          'Preencha o campo WhatsApp do Responsável / Loja (com DDI + DDD) para criar o grupo.',
+        );
       }
 
       setCreatingGroup(true);
       try {
-        await new Promise((resolve) => window.setTimeout(resolve, 2000));
-        const headers = await getAuthHeaders();
-        const resp = await fetch(
-          `/api/evolution/group/create/${encodeURIComponent(instancia)}`,
-          {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({
-              subject: `Notificações IA - ${nomeEmpresa.trim() || 'Loja'}`,
-              description: 'Grupo automático de alertas de vendas PDV e transbordo.',
-              participants: [numeroResponsavelLimpo],
-            }),
-          },
-        );
-        const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-        if (!resp.ok) {
-          throw new Error(
-            (data.error as string) ||
-              (data.message as string) ||
-              'Não foi possível criar o grupo automático de notificações.',
-          );
+        const res = await callEvolutionWebhook({
+          acao: 'criar_grupo',
+          instancia,
+          owner_id: effectiveOwnerId,
+          nome_grupo: cleanName,
+          participante: cleanPhone,
+        });
+        const createdId = extractWebhookCreatedGroupId(res);
+        if (!createdId) {
+          throw new Error('O webhook não retornou o ID do grupo criado (@g.us).');
         }
-        const jid = extractGroupJid(data);
-        if (jid) {
-          setGrupoTransbordo(jid);
-          return jid;
-        }
-        return currentGrupo;
+        setAvailableGroups((prev) => {
+          if (prev.some((g) => g.id === createdId)) return prev;
+          return [{id: createdId, subject: cleanName}, ...prev];
+        });
+        setGrupoTransbordo(createdId);
+        return createdId;
       } finally {
         setCreatingGroup(false);
       }
     },
-    [instancia, nomeEmpresa, getAuthHeaders],
+    [instancia, effectiveOwnerId, nomeEmpresa],
   );
 
   const handleConnectionOpened = useCallback(async () => {
@@ -432,9 +412,11 @@ export const AtendimentoIAView: React.FC<Props> = ({
       const numeroLimpo = whatsappResponsavel.replace(/\D/g, '');
 
       if (!nextGrupo.includes('@g.us') && numeroLimpo) {
-        setFeedback('WhatsApp conectado! Criando grupo automático de notificações...');
+        setFeedback('WhatsApp conectado! Criando grupo no WhatsApp...');
         try {
-          nextGrupo = await createNotificationGroupIfNeeded(nextGrupo, numeroLimpo);
+          await new Promise((resolve) => window.setTimeout(resolve, 1500));
+          const title = newGroupName.trim() || `Avisos e Chamados - ${nomeEmpresa.trim() || 'Loja'}`;
+          nextGrupo = await createGroupViaWebhook(title, numeroLimpo);
         } catch (groupErr) {
           setError(
             `WhatsApp conectado, mas houve um aviso ao criar o grupo automático: ${extractErrorMessage(
@@ -451,6 +433,7 @@ export const AtendimentoIAView: React.FC<Props> = ({
         whatsapp_conectado: true,
       });
       await onRefresh();
+      void handleListGroups(true);
       setFeedback(
         nextGrupo.includes('@g.us')
           ? 'WhatsApp conectado e Grupo de Notificações vinculado com sucesso!'
@@ -465,34 +448,34 @@ export const AtendimentoIAView: React.FC<Props> = ({
     stopPolling,
     grupoTransbordo,
     whatsappResponsavel,
-    createNotificationGroupIfNeeded,
+    newGroupName,
+    nomeEmpresa,
+    createGroupViaWebhook,
     upsertConfigIa,
     instancia,
     onRefresh,
+    handleListGroups,
   ]);
 
   const startConnectionPolling = useCallback(() => {
     stopPolling();
     pollingRef.current = window.setInterval(async () => {
       try {
-        const headers = await getAuthHeaders();
-        const resp = await fetch(
-          `/api/evolution/instance/connectionState/${encodeURIComponent(instancia)}`,
-          {headers},
-        );
-        if (!resp.ok) return;
-        const json = (await resp.json()) as Record<string, unknown>;
-        const state = extractConnectionState(json);
-        if (state === 'open') {
+        const res = await callEvolutionWebhook({
+          acao: 'status',
+          instancia,
+          owner_id: effectiveOwnerId,
+        });
+        if (isWebhookConnected(res)) {
           await handleConnectionOpened();
-        } else if (state === 'connecting') {
+        } else if (extractWebhookConnectionState(res) === 'connecting') {
           setQrStatusText('Conectando sessão ao WhatsApp...');
         }
       } catch {
         // Keep polling on transient failures
       }
     }, 3000);
-  }, [stopPolling, getAuthHeaders, instancia, handleConnectionOpened]);
+  }, [stopPolling, instancia, effectiveOwnerId, handleConnectionOpened]);
 
   const handleOpenQrConnectModal = async () => {
     setError(null);
@@ -500,64 +483,40 @@ export const AtendimentoIAView: React.FC<Props> = ({
     setQrError(null);
     setQrCodeBase64(null);
     setPairingCode(null);
-    setQrStatusText('Gerando instância e QR Code na Evolution API...');
+    setQrStatusText('Gerando QR Code...');
     setQrModalOpen(true);
     setQrLoading(true);
     handlingOpenRef.current = false;
 
     try {
-      // Save current settings before/alongside connecting so owner_id + instancia exist
       await upsertConfigIa().catch(() => undefined);
 
-      const headers = await getAuthHeaders();
-      const resp = await fetch('/api/evolution/instance/create', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({instanceName: instancia}),
+      const res = await callEvolutionWebhook({
+        acao: 'conectar',
+        instancia,
+        owner_id: effectiveOwnerId,
       });
-      const json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!resp.ok) {
-        throw new Error(
-          (json.error as string) ||
-            (json.message as string) ||
-            'Não foi possível iniciar a conexão com a Evolution API.',
-        );
-      }
 
-      const initialState = extractConnectionState(json);
-      if (initialState === 'open') {
+      if (isWebhookConnected(res)) {
         await handleConnectionOpened();
         return;
       }
 
-      let qr = extractQrBase64(json);
-      let pairing = extractPairingCode(json);
-
-      if (!qr) {
-        const connectResp = await fetch(
-          `/api/evolution/instance/connect/${encodeURIComponent(instancia)}`,
-          {headers},
-        );
-        const connectJson = (await connectResp.json().catch(() => ({}))) as Record<string, unknown>;
-        if (extractConnectionState(connectJson) === 'open') {
-          await handleConnectionOpened();
-          return;
-        }
-        qr = extractQrBase64(connectJson);
-        pairing = pairing || extractPairingCode(connectJson);
-      }
+      const qr = extractWebhookQrCode(res);
+      const pairing = extractWebhookPairingCode(res);
 
       if (qr) {
         setQrCodeBase64(qr);
         setPairingCode(pairing);
         setQrStatusText('Escaneie o QR Code no WhatsApp do aparelho (verificando a cada 3s)...');
       } else {
-        setQrStatusText('Instância iniciada. Aguardando leitura ou clique em Atualizar QR Code.');
+        setQrStatusText('Instância iniciada. Aguardando QR Code ou clique em Atualizar QR Code.');
       }
 
       startConnectionPolling();
     } catch (err) {
       setQrError(extractErrorMessage(err));
+      setQrStatusText('Falha ao gerar o QR Code.');
     } finally {
       setQrLoading(false);
     }
@@ -566,24 +525,24 @@ export const AtendimentoIAView: React.FC<Props> = ({
   const handleRefreshQrCode = async () => {
     setQrLoading(true);
     setQrError(null);
+    setQrStatusText('Gerando QR Code...');
     try {
-      const headers = await getAuthHeaders();
-      const resp = await fetch(
-        `/api/evolution/instance/connect/${encodeURIComponent(instancia)}`,
-        {headers},
-      );
-      const json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!resp.ok) {
-        throw new Error((json.error as string) || 'Erro ao atualizar QR Code.');
-      }
-      if (extractConnectionState(json) === 'open') {
+      const res = await callEvolutionWebhook({
+        acao: 'conectar',
+        instancia,
+        owner_id: effectiveOwnerId,
+      });
+      if (isWebhookConnected(res)) {
         await handleConnectionOpened();
         return;
       }
-      const qr = extractQrBase64(json);
+      const qr = extractWebhookQrCode(res);
       if (qr) {
         setQrCodeBase64(qr);
-        setPairingCode(extractPairingCode(json));
+        setPairingCode(extractWebhookPairingCode(res));
+        setQrStatusText('QR Code atualizado! Escaneie no WhatsApp do aparelho.');
+      } else {
+        setQrStatusText('QR Code ainda não retornado. Tente atualizar em alguns segundos.');
       }
     } catch (err) {
       setQrError(extractErrorMessage(err));
@@ -595,49 +554,67 @@ export const AtendimentoIAView: React.FC<Props> = ({
   const handleDisconnectWhatsApp = async () => {
     setDisconnecting(true);
     setError(null);
-    setFeedback(null);
+    setFeedback('Desconectando WhatsApp...');
     try {
-      const headers = await getAuthHeaders();
-      const resp = await fetch(
-        `/api/evolution/instance/logout/${encodeURIComponent(instancia)}`,
-        {
-          method: 'DELETE',
-          headers,
-        },
-      );
-      const json = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
-      if (!resp.ok) {
-        throw new Error((json.error as string) || 'Não foi possível desconectar a instância.');
-      }
+      await callEvolutionWebhook({
+        acao: 'desconectar',
+        instancia,
+        owner_id: effectiveOwnerId,
+      });
       setConnectionState('close');
+      setAvailableGroups([]);
       await upsertConfigIa({whatsapp_conectado: false});
       await onRefresh();
       setFeedback('WhatsApp desconectado com sucesso.');
     } catch (err) {
+      setFeedback(null);
       setError(extractErrorMessage(err));
     } finally {
       setDisconnecting(false);
     }
   };
 
-  const handleManualCreateGroup = async () => {
+  const handleSelectExistingGroup = async (nextGroupId: string) => {
+    setGrupoTransbordo(nextGroupId);
+    if (!nextGroupId.trim() || isBlocked) return;
+    setError(null);
+    try {
+      await upsertConfigIa({
+        grupo_transbordo: nextGroupId.trim(),
+        whatsapp_conectado: connectionState === 'open',
+      });
+      await onRefresh();
+      setFeedback('Grupo de transbordo selecionado e salvo no Supabase!');
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
+  const handleCreateNewGroup = async () => {
     const cleanPhone = whatsappResponsavel.replace(/\D/g, '');
-    if (!cleanPhone) {
-      setError('Preencha o campo WhatsApp do Responsável / Loja (com DDD) para criar o grupo.');
+    const cleanGroupName = newGroupName.trim();
+    if (!cleanGroupName) {
+      setError('Informe o nome do novo grupo de avisos e chamados.');
       return;
     }
+    if (!cleanPhone) {
+      setError('Preencha o campo WhatsApp do Responsável / Loja (com DDI + DDD) para criar o grupo.');
+      return;
+    }
+
     setError(null);
-    setFeedback(null);
+    setFeedback('Criando grupo no WhatsApp...');
     try {
-      const nextGrupo = await createNotificationGroupIfNeeded(grupoTransbordo, cleanPhone);
+      const createdId = await createGroupViaWebhook(cleanGroupName, cleanPhone);
       await upsertConfigIa({
-        grupo_transbordo: nextGrupo,
+        grupo_transbordo: createdId,
         whatsapp_responsavel: cleanPhone,
         whatsapp_conectado: connectionState === 'open',
       });
       await onRefresh();
-      setFeedback('Grupo de Notificações vinculado com sucesso!');
+      setFeedback(`Grupo "${cleanGroupName}" criado e selecionado automaticamente!`);
     } catch (err) {
+      setFeedback(null);
       setError(extractErrorMessage(err));
     }
   };
@@ -1058,10 +1035,10 @@ export const AtendimentoIAView: React.FC<Props> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
           <div>
             <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
-              WhatsApp do Responsável / Loja (com DDD)
+              WhatsApp do Responsável / Loja (com DDI + DDD)
             </label>
             <div className="relative">
               <Phone className="w-4 h-4 text-blue-600 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1074,26 +1051,93 @@ export const AtendimentoIAView: React.FC<Props> = ({
               />
             </div>
             <p className="mt-1 text-[11px] text-zinc-600">
-              Inclua DDI + DDD (ex: 5574999999999) para criar automaticamente o grupo de notificações ao conectar.
+              Inclua DDI + DDD (ex: 5574999999999) para adicionar o participante ao criar o grupo.
             </p>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-[#0F172A] mb-1.5">
-              Grupo de Transbordo / Alertas (@g.us)
-            </label>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="select-grupo-transbordo"
+                className="block text-xs font-semibold text-[#0F172A]"
+              >
+                Grupo de Transbordo / Alertas (@g.us)
+              </label>
+              <button
+                type="button"
+                disabled={loadingGroups || isBlocked}
+                onClick={() => handleListGroups(false)}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingGroups ? 'animate-spin' : ''}`} />
+                <span>{loadingGroups ? 'Buscando grupos...' : 'Listar Grupos'}</span>
+              </button>
+            </div>
+
+            <select
+              id="select-grupo-transbordo"
+              value={grupoTransbordo}
+              onChange={(e) => handleSelectExistingGroup(e.target.value)}
+              disabled={isBlocked}
+              className="w-full min-h-[44px] rounded-xl border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600"
+            >
+              <option value="">
+                {availableGroups.length > 0
+                  ? 'Selecione um grupo do WhatsApp...'
+                  : 'Clique em "Listar Grupos" ou crie um novo abaixo'}
+              </option>
+              {grupoTransbordo &&
+                !availableGroups.some((g) => g.id === grupoTransbordo) && (
+                  <option value={grupoTransbordo}>
+                    Grupo salvo ({grupoTransbordo})
+                  </option>
+                )}
+              {availableGroups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.subject} ({g.id})
+                </option>
+              ))}
+            </select>
+
             <input
               type="text"
               value={grupoTransbordo}
               onChange={(e) => setGrupoTransbordo(e.target.value)}
-              placeholder="Gerado automaticamente após conectar (ex: 120363...@g.us)"
-              className="w-full min-h-[44px] font-mono px-3.5 py-2 rounded-xl border border-blue-200 bg-white text-xs text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600"
+              placeholder="ID do grupo (ex: 120363...@g.us)"
+              className="w-full min-h-[38px] font-mono px-3 py-1.5 rounded-lg border border-blue-100 bg-blue-50/40 text-[11px] text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
-            <p className="mt-1 text-[11px] text-zinc-600">
-              {hasGroupLinked
-                ? 'Grupo de Notificações Vinculado e salvo no banco de dados.'
-                : 'Será preenchido automaticamente 2 segundos após o QR Code conectar.'}
-            </p>
+          </div>
+        </div>
+
+        {/* Criar Novo Grupo de Avisos e Chamados */}
+        <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3.5 space-y-2.5">
+          <p className="text-xs font-bold text-[#0F172A] flex items-center gap-1.5">
+            <Users className="w-3.5 h-3.5 text-blue-600" />
+            <span>Criar Novo Grupo de Avisos e Chamados no WhatsApp</span>
+          </p>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <input
+              type="text"
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder="Nome do novo grupo (ex: Avisos e Chamados - Loja)"
+              className="flex-1 min-h-[42px] rounded-xl border border-blue-200 bg-white px-3.5 py-2 text-xs text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+            <button
+              type="button"
+              disabled={isBlocked || creatingGroup}
+              onClick={handleCreateNewGroup}
+              className="min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer whitespace-nowrap"
+            >
+              {creatingGroup ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Users className="w-4 h-4" />
+              )}
+              <span>
+                {creatingGroup ? 'Criando grupo no WhatsApp...' : 'Criar Novo Grupo'}
+              </span>
+            </button>
           </div>
         </div>
 
@@ -1120,17 +1164,15 @@ export const AtendimentoIAView: React.FC<Props> = ({
                 <span>{disconnecting ? 'Desconectando...' : 'Desconectar'}</span>
               </button>
 
-              {!hasGroupLinked && (
-                <button
-                  type="button"
-                  disabled={isBlocked || creatingGroup}
-                  onClick={handleManualCreateGroup}
-                  className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
-                >
-                  <Users className="w-4 h-4" />
-                  <span>{creatingGroup ? 'Criando Grupo...' : 'Criar Grupo de Notificações'}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={isBlocked || loadingGroups}
+                onClick={() => handleListGroups(false)}
+                className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-blue-600 bg-white hover:bg-blue-50 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-blue-700 cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingGroups ? 'animate-spin' : ''}`} />
+                <span>{loadingGroups ? 'Buscando grupos...' : 'Listar Grupos Existentes'}</span>
+              </button>
 
               <button
                 type="button"
