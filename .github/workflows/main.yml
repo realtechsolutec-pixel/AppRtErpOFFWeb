@@ -35,6 +35,7 @@ jobs:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_SUPORTE_WHATSAPP: ${{ secrets.VITE_SUPORTE_WHATSAPP }}
+          VITE_N8N_EVOLUTION_WEBH: ${{ secrets.VITE_N8N_EVOLUTION_WEBH }}
 
       - name: Preparar artefato do GitHub Pages
         uses: actions/upload-pages-artifact@v3
